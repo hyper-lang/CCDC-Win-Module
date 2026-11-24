@@ -21,12 +21,14 @@
         Write-Status -Level Warning "System restart recommended for changes to take full effect" -LogMessage "Mimikatz patch (WDigest) applied - UseLogonCredential set to 0" -State $State
     }
         Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName "Audit SeDebugPrivilege" -ProgressMessage "Checking which users have the SeDebugPrivilege right" -ScriptBlock {
-        check-SeDebugPrivilege
+        Check-SeDebugPrivilege -State $State
     }
 }
 
 # ToDo: recursivly check for nested groups
 function Check-SeDebugPrivilege {
+    param([object]$State = $null)
+
     $policyFile = Join-Path $env:TEMP "SeDebugAudit.inf"
 
     try {

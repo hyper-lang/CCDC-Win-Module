@@ -44,10 +44,15 @@ function Install-Fibratus {
         [string]$StreamPath = (Join-Path $env:ProgramFiles 'Fibratus\Logs\fibratus-stream.json'),
 
         [ValidatePattern('^v?\d+\.\d+\.\d+$')]
-        [string]$FibratusVersion
-    )
+        [string]$FibratusVersion,
 
-    Invoke-HardeningOperation -OperationName 'Install Fibratus' -ProgressMessage "Installing Fibratus ($ForwardingMode forwarding)" -ScriptBlock {
+        [object]$State = $null,
+
+        [string]$StepLabel
+    )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
+
+    Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName 'Install Fibratus' -ProgressMessage "Installing Fibratus ($ForwardingMode forwarding)" -ScriptBlock {
         if ($ForwardingMode -eq 'Splunk') {
             if (-not $SplunkHecUrl -or -not $SplunkHecToken) {
                 throw "Splunk mode requires -SplunkHecUrl and -SplunkHecToken (use a Splunk HEC raw endpoint and token)."
@@ -71,7 +76,7 @@ function Install-Fibratus {
         $stderrPath = Join-Path $streamDir 'fibratus-errors.log'
 
         $bootstrapPath = Join-Path $env:TEMP 'install-fibratus.ps1'
-        $osVersion = $script:HardeningContext.OS.OSVersion
+        $osVersion = $State.Context.OS.OSVersion
         $selectedVersion = $FibratusVersion
         if (-not $selectedVersion -and $osVersion -match '^Windows Server (2016|2019)$') {
             $selectedVersion = 'v2.4.0'
