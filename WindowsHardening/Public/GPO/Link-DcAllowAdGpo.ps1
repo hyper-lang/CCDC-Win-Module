@@ -1,8 +1,11 @@
 function Link-DcAllowAdGpo {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$BackupRoot)
+    param([Parameter(Mandatory=$true)][string]$BackupRoot,
+        [object]$State = $null
+    )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
-    Invoke-HardeningOperation -OperationName 'Link Domain Controller Baseline' -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Link Domain Controller Baseline' -ScriptBlock {
         $baselineName = 'CCDC Domain Controller Baseline'
         # Static LDAP settings, Kerberos rules, and DFSR rules are carried by the draft.
         $gpo = Import-CcdcGpo -Name 'DC Allow AD' -BackupRoot $BackupRoot -TargetName $baselineName
@@ -27,6 +30,6 @@ function Link-DcAllowAdGpo {
             Remove-GPO -Name 'DC Allow AD' -Confirm:$false -ErrorAction Stop
         }
         Write-Status -Level Success "Linked '$baselineName' to $($targets.Count) DC OU(s), filtered to all Domain Controllers" `
-            -LogMessage "Imported and linked merged DC baseline to: $($targets -join '; ')"
+            -LogMessage "Imported and linked merged DC baseline to: $($targets -join '; ')" -State $State
     }
 }

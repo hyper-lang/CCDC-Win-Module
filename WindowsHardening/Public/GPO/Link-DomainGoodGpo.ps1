@@ -1,8 +1,11 @@
 function Link-DomainGoodGpo {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$BackupRoot)
+    param([Parameter(Mandatory=$true)][string]$BackupRoot,
+        [object]$State = $null
+    )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
-    Invoke-HardeningOperation -OperationName 'Link Domain Good-GPO' -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Link Domain Good-GPO' -ScriptBlock {
         $target = Get-CcdcDomainRootDn
         $commonName = 'CCDC v1 Domain Common Baseline'
         Import-CcdcGpo -Name $commonName -BackupRoot $BackupRoot | Out-Null

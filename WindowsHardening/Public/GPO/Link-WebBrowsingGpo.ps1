@@ -16,15 +16,17 @@ function Link-WebBrowsingGpo {
     param(
         [Parameter(Mandatory=$true)][string]$BackupRoot,
         [string[]]$ComputerName = @(),
-        [switch]$AllDomainComputers
+        [switch]$AllDomainComputers,
+        [object]$State = $null
     )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
     if (-not $AllDomainComputers -and (-not $ComputerName -or $ComputerName.Count -eq 0)) {
         throw 'Supply -ComputerName or use -AllDomainComputers.'
     }
 
     $targetComputerNames = if ($AllDomainComputers) { @() } else { $ComputerName }
-    Invoke-HardeningOperation -OperationName 'Link Web Browsing GPO' -TargetComputerName $targetComputerNames -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Link Web Browsing GPO' -TargetComputerName $targetComputerNames -ScriptBlock {
         foreach ($moduleName in @('ActiveDirectory', 'GroupPolicy', 'NetSecurity')) {
             if (-not (Get-Module -Name $moduleName)) { Import-Module $moduleName -ErrorAction Stop }
         }
@@ -37,11 +39,11 @@ function Link-WebBrowsingGpo {
             Add-CcdcGpoLink -Name $gpo.DisplayName -Target (Get-CcdcDomainRootDn) `
                 -SecurityFilterGroup @('Domain Computers', 'Domain Controllers') -Enforced
             Write-Status -Level Success "Imported and linked '$($gpo.DisplayName)' for all domain computers and domain controllers" `
-                -LogMessage "Imported '$gpoName' and linked it at the domain root for Domain Computers and Domain Controllers"
+                -LogMessage "Imported '$gpoName' and linked it at the domain root for Domain Computers and Domain Controllers" -State $State
         } else {
             Add-CcdcGpoLink -Name $gpo.DisplayName -Target (Get-CcdcDomainRootDn) -SecurityFilter $ComputerName
             Write-Status -Level Success "Imported '$gpoName' and linked it for $($ComputerName -join ', ')" `
-                -LogMessage "Imported '$gpoName' and linked to selected computers: $($ComputerName -join ', ')"
+                -LogMessage "Imported '$gpoName' and linked to selected computers: $($ComputerName -join ', ')" -State $State
         }
     }
 }
