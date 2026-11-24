@@ -97,13 +97,11 @@
         'Test-HostAddress'
 
         # -- Dev/ - experimental ---------------------------------------------
-        'Backup-WindowsState'
-        'Restore-WindowsState'
-        'Get-LSARegistryValues'
-        'Restore-LSAValues'
-        'Restore-RegistrySecurityValues'
         'Install-NXLog'
         'Install-Fibratus'
+        'Install-Edge'
+        'Install-SysInternals'
+        'Install-HardeningKitty'
     )
 
     AliasesToExport = @()
