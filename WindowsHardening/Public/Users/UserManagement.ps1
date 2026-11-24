@@ -115,32 +115,6 @@ function Set-UserPassword {
     }
 }
 
-function Set-CompetitionDomainControllerGroups {
-    <#
-    .SYNOPSIS
-        Restores the competition accounts' domain-controller access groups.
-    .DESCRIPTION
-        Domain Admins is normally nested in the domain controller's built-in
-        Administrators group. Restore that nesting so ccdcuser3 receives the
-        administrator membership inherited through Domain Admins.
-    #>
-    [CmdletBinding()]
-    param()
-
-    $domain = Get-ADDomain -ErrorAction Stop
-    $builtinAdministrators = Get-ADGroup -Identity "CN=Administrators,CN=Builtin,$($domain.DistinguishedName)" -ErrorAction Stop
-    $domainAdmins = Get-ADGroup -Identity "Domain Admins" -ErrorAction Stop
-
-    $builtinAdminMembers = @(Get-ADGroupMember -Identity $builtinAdministrators -ErrorAction Stop)
-    if ($builtinAdminMembers.DistinguishedName -notcontains $domainAdmins.DistinguishedName) {
-        Add-ADGroupMember -Identity $builtinAdministrators -Members $domainAdmins -ErrorAction Stop
-        Write-Status -Level Success "Restored Domain Admins membership in BUILTIN\\Administrators" `
-            -LogMessage "Added Domain Admins to BUILTIN\\Administrators"
-    } else {
-        Write-Status -Level Skip "Domain Admins is already a member of BUILTIN\\Administrators"
-    }
-}
-
 function Get-CompetitionWordlistData {
     $wordlistFile = Join-Path $script:DataPath 'wordlist.txt'
     if (-not (Test-Path $wordlistFile)) {
@@ -213,14 +187,6 @@ function Create-CCDCUsers {
                     $failed++
                     Write-Status -Level Warning "Domain user '$u' not set up: $($_.Exception.Message)" -LogMessage "Domain user '$u' setup failed: $($_.Exception.Message)"
                 }
-            }
-
-            try {
-                Set-CompetitionDomainControllerGroups
-            } catch {
-                $failed++
-                Write-Status -Level Warning "Could not restore Domain Admins membership in BUILTIN\\Administrators: $($_.Exception.Message)" `
-                    -LogMessage "Domain Admins nesting restore failed: $($_.Exception.Message)"
             }
         } else {
             Write-Status "Setting up local users ccdcuser1 and ccdcuser2"

@@ -1,48 +1,22 @@
 <#
 .SYNOPSIS
-    Downloads the WindowsHardening module from GitHub and imports it into the
-    current PowerShell session.
+    Downloads and imports the WindowsHardening module ZIP from public-ccdc-resources.
 .DESCRIPTION
-    Downloads the archive of the module's own repository (-Repo) at -Ref, keeps only the
-    module folder (-Path), installs it for all users, and imports it. The module repository
-    is small (the module plus its docs), so the whole archive is a quick download, and no
-    GitHub API calls (or API rate limits) are involved.
-
-    Other repositories, such as BYU-CCDC/public-ccdc-resources, include the module
-    repository as a git submodule. GitHub leaves submodules out of archive downloads, so
-    the loader always points at the module repository itself; this same file works no
-    matter which repository it is fetched from.
-
-    The loader requires an elevated Windows PowerShell 5.1 session and installs the module
-    under -Destination\WindowsHardening. By default, -Destination is the all-users module
-    directory under Program Files. Existing WindowsHardening files there are replaced;
-    other modules are left alone. Unsigned scripts are allowed for this session only
-    (Process scope), and WindowsHardening is imported globally.
-.PARAMETER Repo
-    GitHub owner/repository of the module itself. Default: hyper-lang/CCDC-Win-Module.
-.PARAMETER Path
-    Module folder inside that repository (the folder containing WindowsHardening.psd1).
-    Default: WindowsHardening.
-.PARAMETER Ref
-    Branch, tag, or commit SHA to download. Default: main. For a competition, set this to
-    the tag you declared, so the code stays frozen at what was submitted.
+    Downloads windows/WindowsHardening.zip, validates the archive contains the
+    WindowsHardening module, and replaces only that module under -Destination.
+    Requires an elevated Windows PowerShell 5.1 session. Unsigned scripts are
+    allowed for this session only (Process scope).
+.PARAMETER ModuleZipUri
+    Direct URL to the module ZIP. Defaults to the public resource package.
 .PARAMETER Destination
-    Parent folder for the WindowsHardening module. Only its WindowsHardening subfolder is
-    replaced. Default: %ProgramFiles%\WindowsPowerShell\Modules.
+    Parent folder for the WindowsHardening module. Default is the all-users
+    Windows PowerShell module directory under Program Files.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
-.EXAMPLE
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1))) -Ref v1.0.0
-    # Pass parameters when loading straight from the web, e.g. to pin a tag or test a branch.
+    irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1 | iex
 #>
 [CmdletBinding()]
 param(
-    # The module's own repository (not a repository that includes it as a submodule:
-    # GitHub archives leave submodules out).
-    [string]$Repo = 'hyper-lang/CCDC-Win-Module',
-    [string]$Path = 'WindowsHardening',
-
-    [string]$Ref = 'main',
+    [string]$ModuleZipUri = 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/WindowsHardening.zip',
     [string]$Destination = (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
 )
 
@@ -54,66 +28,61 @@ param(
         throw 'Run this loader from an elevated Windows PowerShell 5.1 session to install WindowsHardening for all users.'
     }
 
-    # Windows PowerShell 5.1 defaults to TLS 1.0/1.1, which GitHub rejects.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    # The 5.1 progress bar makes downloads much slower.
     $ProgressPreference = 'SilentlyContinue'
+    try { Set-ExecutionPolicy Bypass -Scope Process -Force -ErrorAction Stop }
+    catch { Write-Warning "Could not set Process execution policy: $($_.Exception.Message)" }
 
-    # The module is unsigned; allow scripts for this session only. A Group Policy
-    # setting overrides this and makes Set-ExecutionPolicy report an error.
-    try {
-        Set-ExecutionPolicy Bypass -Scope Process -Force -ErrorAction Stop
-    } catch {
-        Write-Warning "Could not set Process execution policy: $($_.Exception.Message)"
-    }
-
-    $url = "https://github.com/$Repo/archive/$Ref.zip"
     $work = Join-Path ([IO.Path]::GetTempPath()) "CCDC-Win-Module-$([guid]::NewGuid().ToString('N'))"
-    $zip = "$work.zip"
-
-    Write-Host "Downloading $url" -ForegroundColor Cyan
-    try {
-        Invoke-WebRequest -Uri $url -OutFile $zip -UserAgent 'WindowsHardening-loader' -UseBasicParsing -ErrorAction Stop
-    } catch {
-        $status = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
-        if ($status -eq 404) {
-            throw "Could not download $url : repository '$Repo' or ref '$Ref' not found"
-        }
-        throw "Could not download $url : $($_.Exception.Message)"
-    }
+    $zip = Join-Path $work 'WindowsHardening.zip'
+    $stagedModule = Join-Path $work 'WindowsHardening'
+    $moduleDestination = Join-Path $Destination 'WindowsHardening'
+    $previousModule = Join-Path $Destination "WindowsHardening.previous-$([guid]::NewGuid().ToString('N'))"
 
     try {
-        Expand-Archive -Path $zip -DestinationPath $work -Force -ErrorAction Stop
+        New-Item -ItemType Directory -Path $work -Force -ErrorAction Stop | Out-Null
+        Write-Host "Downloading WindowsHardening from $ModuleZipUri" -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $ModuleZipUri -OutFile $zip -UserAgent 'WindowsHardening-loader' -UseBasicParsing -ErrorAction Stop
+        if ((Get-Item -LiteralPath $zip -ErrorAction Stop).Length -eq 0) { throw 'The downloaded module ZIP is empty.' }
 
-        # The archive holds one top folder, named after the repo and ref
-        # (e.g. CCDC-Win-Module-main); the module folder is -Path inside it.
-        $top = Get-ChildItem $work -Directory | Select-Object -First 1
-        $source = if ($top) { Join-Path $top.FullName ($Path.Trim('/', '\')) }
-        if (-not $source -or -not (Test-Path (Join-Path $source 'WindowsHardening.psd1'))) {
-            throw "No WindowsHardening.psd1 in '$Path' of $Repo at '$Ref'. Check -Repo and -Path."
+        Expand-Archive -LiteralPath $zip -DestinationPath $work -Force -ErrorAction Stop
+        if (-not (Test-Path -LiteralPath (Join-Path $stagedModule 'WindowsHardening.psd1') -PathType Leaf)) {
+            throw 'The archive must contain WindowsHardening/WindowsHardening.psd1 at its root.'
+        }
+        Test-ModuleManifest -Path (Join-Path $stagedModule 'WindowsHardening.psd1') -ErrorAction Stop | Out-Null
+
+        New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop | Out-Null
+        if (Test-Path -LiteralPath $moduleDestination) {
+            Move-Item -LiteralPath $moduleDestination -Destination $previousModule -ErrorAction Stop
+        }
+        try {
+            Move-Item -LiteralPath $stagedModule -Destination $moduleDestination -ErrorAction Stop
+        } catch {
+            if (Test-Path -LiteralPath $previousModule) {
+                Move-Item -LiteralPath $previousModule -Destination $moduleDestination -ErrorAction Stop
+            }
+            throw
         }
 
-        # Replace only this module, not the shared Modules directory or other modules.
-        $moduleDestination = Join-Path $Destination 'WindowsHardening'
-        if (Test-Path $moduleDestination) {
-            Remove-Item $moduleDestination -Recurse -Force -ErrorAction Stop
+        try {
+            if ($env:OS -eq 'Windows_NT') {
+                Get-ChildItem -LiteralPath $moduleDestination -Recurse -File | Unblock-File
+            }
+            Import-Module (Join-Path $moduleDestination 'WindowsHardening.psd1') -Force -Global -ErrorAction Stop
+        } catch {
+            Remove-Module -Name WindowsHardening -Force -ErrorAction Ignore
+            Remove-Item -LiteralPath $moduleDestination -Recurse -Force -ErrorAction Ignore
+            if (Test-Path -LiteralPath $previousModule) {
+                Move-Item -LiteralPath $previousModule -Destination $moduleDestination -ErrorAction Stop
+            }
+            throw
         }
-        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-        Move-Item -Path $source -Destination $moduleDestination -ErrorAction Stop
+        Remove-Item -LiteralPath $previousModule -Recurse -Force -ErrorAction Ignore
+        $module = Get-Module WindowsHardening
+        Write-Host "Loaded WindowsHardening $($module.Version) from $ModuleZipUri" -ForegroundColor Green
+        Write-Host 'Run Invoke-WindowsHardening to start, or Get-Command -Module WindowsHardening to list commands.' -ForegroundColor Green
     } finally {
-        Remove-Item $zip -Force -ErrorAction Ignore
-        Remove-Item $work -Recurse -Force -ErrorAction Ignore
+        Remove-Item -LiteralPath $zip -Force -ErrorAction Ignore
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore
     }
-
-    # Clear the downloaded-from-the-internet mark (Windows only; the cmdlet throws elsewhere).
-    if ($env:OS -eq 'Windows_NT') {
-        Get-ChildItem $moduleDestination -Recurse -File | Unblock-File
-    }
-
-    $manifest = Join-Path $moduleDestination 'WindowsHardening.psd1'
-    Import-Module $manifest -Force -Global -ErrorAction Stop
-
-    $module = Get-Module WindowsHardening
-    Write-Host "Loaded WindowsHardening $($module.Version) from $Repo at '$Ref'" -ForegroundColor Green
-    Write-Host "Run Invoke-WindowsHardening to start, or Get-Command -Module WindowsHardening to list commands." -ForegroundColor Green
 }

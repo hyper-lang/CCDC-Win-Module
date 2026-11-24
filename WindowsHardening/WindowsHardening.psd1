@@ -24,9 +24,12 @@
         'Link-DomainSplunkOutboundGpo'
         'Link-DomainGpoUpdateInterval'
         'Link-DomainGoodGpo'
+        'Link-DomainAuditGpo'
         'Link-ServerRoleGpo'
         'Link-ServerWinRMGpo'
         'Link-ServerServiceGpo'
+        'Link-SqlBrowserGpo'
+        'Link-WebBrowsingGpo'
         'Add-DomainFirewallPortRule'
         'Remove-DomainFirewallPortRule'
 

@@ -4,7 +4,7 @@
 # Dot-sources Public/**/*.ps1 then Dev/*.ps1 (sorted alphabetically)
 # Initializes $script:HardeningContext, then detects OS and DC status (see end of file)
 
-# Bundled data files (ports.json, patchURLs.json, wordlist.txt)
+# Bundled data files, including the gpo-v1 draft archive.
 $script:DataPath = Join-Path $PSScriptRoot 'Data'
 $script:DefaultLogPath = 'C:\Windows\Logs\Hardening'
 

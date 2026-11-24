@@ -1,6 +1,6 @@
 # The built-in Administrator account (RID 500), matched by SID so a renamed account is
-# still protected. Groups nested in the admin groups (including Domain Admins and
-# Enterprise Admins inside Administrators) are removed on purpose.
+# still protected. Domain Admins is also preserved as a member of the DC's built-in
+# Administrators group; other administrator memberships are still cleaned below.
 function Test-BuiltInAdminPrincipal {
     param($Member)
     "$($Member.SID)" -match '-500$'
@@ -14,10 +14,11 @@ function Remove-AdminUsers {
         $isDC = $script:HardeningContext.OS.IsDomainController
 
         if ($isDC) {
-            Write-Status "Cleaning administrator groups on the domain (Domain Admins, Enterprise Admins, Administrators)"
+            Write-Status "Cleaning administrator memberships on the domain while preserving Domain Admins in BUILTIN\Administrators"
             Write-Status -Level Warning "Afterwards, add back any users the competition scenario needs as admins" -NoLog
 
             $ExclusionList = @("Administrator", "ccdcuser3")
+            $domainAdminsGroupSid = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-512"
 
             $adminGroupList = @("Domain Admins", "Enterprise Admins", "Administrators")
             foreach ($groupName in $adminGroupList) {
@@ -34,6 +35,12 @@ function Remove-AdminUsers {
 
                                 if ($ExclusionList -contains $username -or (Test-BuiltInAdminPrincipal $member)) {
                                     Write-Status -Level Skip "Skipping ${username} (Protected Admin)" -LogMessage "Skipped removal of ${username} from ${GroupName} group"
+                                    continue
+                                }
+
+                                if ($groupName -eq 'Administrators' -and "$($member.SID)" -eq $domainAdminsGroupSid) {
+                                    Write-Status -Level Skip "Preserving Domain Admins in BUILTIN\Administrators" `
+                                        -LogMessage 'Skipped removal of the Domain Admins group from BUILTIN\Administrators'
                                     continue
                                 }
 

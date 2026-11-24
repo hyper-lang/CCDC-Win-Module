@@ -9,9 +9,8 @@ function Link-ServerWinRMGpo {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory=$true)][string[]]$ComputerName,
-        [string[]]$RemoteAddress = @('Any')
+        [Parameter(Mandatory=$true)][string[]]$ComputerName
     )
 
-    Link-ServerServiceGpo -Role WinRM -ComputerName $ComputerName -RemoteAddress $RemoteAddress
+    Link-ServerServiceGpo -Role WinRM -ComputerName $ComputerName
 }

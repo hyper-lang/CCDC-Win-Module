@@ -35,57 +35,29 @@ protection for both Active Directory domain controllers and local
 Run in an elevated Windows PowerShell 5.1 session:
 
 ```powershell
-irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
+irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1 | iex
 ```
 
-`loader.ps1` downloads this repository's archive (it is small: the module and its
-docs), keeps only the `WindowsHardening` folder in `%TEMP%\CCDC-Win-Module`, allows
-unsigned scripts for the current session only (`-Scope Process`), and imports the
-module. It doesn't use the GitHub API, so there's no rate limit. Nothing is
-installed; open a new session and run it again to reload.
+`loader.ps1` downloads `windows/WindowsHardening.zip` from the public resources
+repository, validates the module manifest, installs only the `WindowsHardening`
+module under `%ProgramFiles%\WindowsPowerShell\Modules`, allows unsigned scripts
+for the current session only (`-Scope Process`), and imports the module. It does
+not use the GitHub API.
 
-To pin a tag or commit, or test a branch:
+To load a different published module archive, pass its direct ZIP URL:
 
 ```powershell
-$loader = [scriptblock]::Create((irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1))
-& $loader -Ref v1.0.0
-& $loader -Ref my-branch
+$loader = [scriptblock]::Create((irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1))
+& $loader -ModuleZipUri 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/WindowsHardening.zip'
 ```
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-Repo` | `hyper-lang/CCDC-Win-Module` | The module's own repository |
-| `-Path` | `WindowsHardening` | Module folder in that repository |
-| `-Ref` | `main` | Branch, tag or commit |
-| `-Destination` | `%TEMP%\CCDC-Win-Module` | Where the module goes (replaced on every run) |
+| `-ModuleZipUri` | Public resources `windows/WindowsHardening.zip` | Direct URL to the module package |
+| `-Destination` | `%ProgramFiles%\WindowsPowerShell\Modules` | Parent folder where only `WindowsHardening` is replaced |
 
 > **Competitions:** CCDC requires team-written tools to be frozen at the version
-> you declare. Tag that version (e.g. `v1.0.0`), declare the tag, and load it with
-> `-Ref v1.0.0` (or set that as the `-Ref` default in the loader).
-
-### Including the module in another repository
-
-Other repositories, such as `BYU-CCDC/public-ccdc-resources`, can include this
-repository as a git submodule, e.g. at `windows/hardening/CCDC-Win-Module`:
-
-```bash
-git submodule add https://github.com/hyper-lang/CCDC-Win-Module.git windows/hardening/CCDC-Win-Module
-git commit -m "Add WindowsHardening module as a submodule"
-```
-
-A submodule is a pointer to one commit of this repository. To move it to the
-latest `main`:
-
-```bash
-git submodule update --remote windows/hardening/CCDC-Win-Module
-git commit -am "Update WindowsHardening submodule"
-```
-
-GitHub leaves submodules out of archive downloads and raw file links, so always
-load the module from **this** repository's loader URL (above), not through the
-other repository. Anyone cloning the other repository needs
-`git clone --recurse-submodules`, or `git submodule update --init` afterwards, to
-get the files.
+> you declare. Keep the published module ZIP and loader aligned with that release.
 
 ### From a local copy
 
@@ -137,9 +109,10 @@ WindowsHardening/
 └── Dev/             Experimental: Backup-WindowsState, Restore-WindowsState + helpers
 ```
 
-Data files are read from `Data/`, so the module works from any directory and
-without internet access; setup downloads a file from GitHub only if it is
-missing. Output goes to the log directory (`-LogPath`, default
+Small supporting files are read from `Data/`. The split GPO archives are fetched
+from the public resources repository when needed; domain GPO processing therefore
+requires network access unless an explicit local package is supplied. Output goes
+to the log directory (`-LogPath`, default
 `C:\Windows\Logs\Hardening`): the run log, a firewall backup per run (`fwback_<timestamp>.wfw`),
 and Zulu's `zulu.log` / `users_zulu.csv`. Errors from a `Invoke-WindowsHardening`
 run are also appended to `Desktop\hard.txt`.
@@ -163,31 +136,31 @@ There are two entry points:
 
 ### Domain Hardening
 
-`Invoke-DomainHardening` runs on a domain controller. It imports the `ActiveDirectory`
-and `GroupPolicy` modules, downloads `gpos.zip` from the BYU-CCDC public resources
-repository (or accepts a local archive with `-GpoZipPath`), imports the selected backups,
-and links the policies. Existing same-name GPOs are updated from the backups.
+`Invoke-DomainHardening` runs on a domain controller and imports linked GPOs from the `gpo-v1` draft package. By default it downloads `GPO-Core.zip` from `BYU-CCDC/public-ccdc-resources/windows` when GPO processing starts; the archive contains 16 baseline and standard role policies. If an additional profile or named firewall-port exception is selected, it then downloads and validates `GPO-Additional.zip` (8 optional policies) from the same folder. The additional archive uses a separate backup root so its manifest cannot replace the core archive's manifest. Pass `-GpoDraftUri` for a full package ZIP or `-GpoDraftPath` for a local ZIP or expanded package folder to override the default split packages. The legacy `gpos.zip` archive is not a source for this orchestrator.
 
-The sequence changes the Administrator password, cleans the domain admin groups, rotates
-Zulu passwords, and links `Domain Allow AD + Core + Default Block` to the domain root for
-every computer, domain controllers included: all firewall profiles on, default inbound and
-outbound blocked, local rules ignored, plus an added outbound NTP (UDP 123) rule. `DC Allow AD`
-is linked to the Domain Controllers OU and layers the DC inbound rules on top, with added DFS
-Replication rules (`dfsrs.exe` RPC in and TCP out) for SYSVOL, and outbound RPC (TCP 135 and
-49152-65535) limited to the domain controllers' own addresses, read from AD on each run. It links `Domain Splomk` outbound access for `Domain Computers` and
-`Domain Controllers`. It then links the update interval and `Domain Good-GPO` at the
-root. These baseline links are **enforced**, so a GPO linked on an OU cannot override
-them (for example by turning the firewall off) and Block Inheritance on an OU cannot
-drop them. Role policies (database, web, mail, WinRM, SSH, RDP, FTP, SMB) are linked at
-the root, filtered to the selected computer accounts, and not enforced. An OU with Block
-Inheritance therefore drops them, but its computers keep the enforced baseline. Optional named port exceptions are applied through
-targeted domain GPOs. Finally it runs `gpupdate /force`, configures Splunk if enabled,
-and creates CCDC users.
-WinRM is left running by this sequence.
+Every policy starts from an imported draft backup. PowerShell may then make run-specific edits such as setting the Splunk destination, assigning computer security filters, or creating a named port exception from a draft template. The draft package must contain backups for every policy the run can link. If fetching or validating it fails, the GPO stages are skipped and reported, while independent steps such as password changes and account creation continue. The script does not substitute legacy policies.
 
-By default, the run prompts for which enabled Windows Server, Windows 10, and Windows 11 computers need each role, then for the Splunk indexer address. Splunk outbound
-TCP 9997 is linked for all domain computers and domain controllers.
-Domain controllers are included in those lists. Select multiple entries by entering
+The sequence changes Administrator and Zulu passwords, removes the configured admin users, takes a VSS snapshot, and then links draft-backed common/DC baselines and selected service profiles. The web browsing profile allows outbound TCP 80 and 443 for Domain Computers and Domain Controllers. The Splunk backup contains outbound TCP 9997 and 8000 rules; both are scoped at runtime to the entered Splunk address by updating only their imported firewall registry-policy values. The script then runs `gpupdate /force`, configures Splunk if enabled, and creates CCDC users.
+
+For GPO-only validation, `-SkipPasswordChange` skips password and account operations, while
+`-SkipAdminUserRemoval` skips administrator-group membership cleanup. These switches do not
+skip GPO linking or policy refresh.
+
+See [the GPO catalog](WindowsHardening/GPO-CATALOG.md) for the draft policies, link scope, settings, and runtime edits. No GPO link should be created directly from PowerShell: import the matching backup from `gpo-v1` first.
+
+By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
+computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
+After those selections, it asks whether to link additional GPOs. If yes, choose one or
+more optional profiles, then select the computers for each profile. Optional profiles
+include SQL Browser, Linux SSH, SNMP, AD CS, Ping, XAMPP, and MySQL/MariaDB.
+Linux computer objects appear in the Linux SSH picker when their OS is identified as Linux
+or their OS attribute is blank. The Linux SSH GPO sets the Remote Interactive logon right
+for Domain Users and Domain Admins. SSSD can map that right to SSH access when the Linux
+host uses the AD provider with GPO access control enabled in enforcing mode; the GPO does
+not configure sshd or the Linux firewall. The script then asks for the
+Splunk address; that value scopes the backup's outbound TCP 9997 and 8000 rules to the
+specified indexer for domain computers and domain controllers. Select multiple computer
+entries by entering
 their numbers separated by commas (for example `1,3`), or pass arrays through
 `-RoleServers`, such as `@{ Database = @('DB01','DB02') }`. Use `-SplunkIP` to supply
 the indexer address. `-NoPrompt` skips role selection, so combine it with `-SkipSplunk`
@@ -196,23 +169,31 @@ or `-SplunkIP`.
 For each role GPO operation, progress output identifies the selected target computer
 names rather than the domain controller running `Invoke-DomainHardening`.
 
-The service roles create or update their own GPO with a direct computer-account filter.
-The services themselves are left as they are. Database now uses standard MSSQL ports
-instead of importing the bundled database GPO; named instances using dynamic or custom
-ports need a separate `Add-DomainFirewallPortRule` exception:
+Service-role GPOs import their settings from the `gpo-v1` draft backups and use direct
+computer-account filters. Runtime edits handle domain membership, privilege rights,
+AD CS and Splunk addresses, SSH startup paths, and FTP startup cleanup. The Web backup
+contains HTTP.sys-scoped TCP 80/443 rules and automatic W3SVC/WAS startup settings.
+Where Windows can match a service identity, rules are scoped to that service and allow
+any local port/protocol. Profiles that Windows exposes through System or a service with
+SID type NONE use specific port rules instead:
 
-| Role | GPO | Inbound allow | Default remote scope |
+| Profile | GPO | Firewall allow | Default remote scope |
 |---|---|---|---|
-| Database | `CCDC MSSQL Access` | TCP 1433; UDP 1434 (SQL Browser) | Any |
-| WinRM | `CCDC Preserve WinRM` | TCP 5985, 5986 (System) | Any (`-WinRMRemoteAddress`) |
-| SSH | `CCDC SSH Access` | TCP 22 | Any |
-| RDP | `CCDC RDP Access` | TCP and UDP 3389 | Any |
-| FTP | `CCDC FTP Access` | TCP 21; passive data TCP 1024-65535 and active data out from TCP 20, both limited to the IIS `ftpsvc` service | Any |
-| SMB | `CCDC SMB Access` | TCP 445 (System) | Any |
+| Database | `CCDC MSSQL Access` | Any port/protocol for `MSSQLSERVER` | Any |
+| SQL Browser | `CCDC SQL Browser Access` | Any port/protocol for `SQLBrowser` | Any |
+| Web browsing | `CCDC v1 Web Browsing Outbound` | Outbound TCP 80, 443 | Any, all domain computers and DCs |
+| Web server | `Web Servers Firewall Policy` | Inbound TCP 80, 443 (System/HTTP.sys) | Any |
+| WinRM | `CCDC Preserve WinRM` | Inbound TCP 5985, 5986 (System) | As defined in the draft backup |
+| SSH | `CCDC SSH Access` | Any port/protocol for either supported `sshd.exe` path | Any |
+| RDP | `CCDC RDP Access` | Any port/protocol for `TermService` | Any |
+| FTP | `CCDC FTP Access` | Inbound TCP 21 and 1024–65535, plus outbound TCP local port 20, filtered to IIS `FTPSVC` | Any |
+| SMB | `CCDC SMB Access` | Inbound TCP 445 (System) | Any |
 
-Override a scope with `-RoleRemoteAddress`, for example `@{ RDP = 'LocalSubnet' }`, or
-link a role on its own with `Link-ServerServiceGpo -Role Database -ComputerName DB01`. The
-FTP data rules match only IIS FTP. For another FTP server, add its passive range with
+Link a role on its own with `Link-ServerServiceGpo -Role Database -ComputerName DB01`. Use
+`Link-SqlBrowserGpo -ComputerName DB01` for the optional SQL Browser service. The IIS FTP
+backup also configures its passive port range as TCP 50000–50100. The firewall's passive
+data rule is service-filtered and allows local TCP 1024–65535. For another FTP server, add
+its control and passive data ports with
 `Add-DomainFirewallPortRule -Port 21, '50000-50100'`. Windows' stateful FTP setting is not a substitute: it does
 not open passive ports, and the GPO version of the setting was not honored in testing.
 
@@ -221,7 +202,7 @@ Invoke-DomainHardening -SaltPhrase 'a long passphrase' -SkipSplunk
 
 Invoke-DomainHardening -NoPrompt -SaltPhrase 'a long passphrase' `
     -RoleServers @{ Database = @('DB01','DB02'); Web = @('WEB01'); SSH = @('WEB01'); RDP = @('JUMP01') } `
-    -RoleRemoteAddress @{ RDP = 'LocalSubnet' } -SplunkIP '10.0.0.20'
+    -SplunkIP '10.0.0.20'
 ```
 
 The supplied domain firewall policy disables local firewall policy merging. A local
@@ -628,7 +609,8 @@ Commonly used parameters and their short aliases:
 
 | Parameter | Alias | Applies to |
 |---|---|---|
-| `-SkipPasswordChange` | `-sp` | `Invoke-WindowsHardening` |
+| `-SkipPasswordChange` | `-sp` | `Invoke-WindowsHardening`; `Invoke-DomainHardening` |
+| `-SkipAdminUserRemoval` | — | `Invoke-DomainHardening` |
 | `-SkipRDP` | `-srdp` | `Invoke-WindowsHardening` |
 | `-SkipWinRM` | `-swrm` | `Invoke-WindowsHardening` |
 | `-DisableWinRM` | `-dwrm` | `Invoke-WindowsHardening` |

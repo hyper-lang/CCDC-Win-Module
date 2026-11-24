@@ -1,10 +1,14 @@
 function Link-ServerRoleGpo {
     <#
     .SYNOPSIS
-        Imports and links a firewall GPO for the selected server computer accounts.
+        Imports and links the selected service-role GPO for the selected server computer accounts.
     .DESCRIPTION
-        The GPO is linked at the domain root with a computer-account security filter so
-        only the named role servers receive it, even when several roles share an OU.
+        The role GPO is linked at the domain root with a computer-account security filter
+        so only the named role servers receive it. The Web draft backup contains separate
+        HTTP.sys-scoped TCP rules on 80/443 and automatic startup settings for IIS services.
+        W3SVC has SID type NONE on supported builds, so Windows Firewall cannot match its
+        traffic by service SID. Mail service and application access remain product-specific
+        because Windows has no universal mail service identity.
     #>
     [CmdletBinding()]
     param(

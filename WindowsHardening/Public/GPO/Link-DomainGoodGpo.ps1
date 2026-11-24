@@ -3,16 +3,12 @@ function Link-DomainGoodGpo {
     param([Parameter(Mandatory=$true)][string]$BackupRoot)
 
     Invoke-HardeningOperation -OperationName 'Link Domain Good-GPO' -ScriptBlock {
-        Invoke-CcdcGpoLinkOperation -Name 'Domain Good-GPO' -BackupRoot $BackupRoot -Target (Get-CcdcDomainRootDn) -Enforced
-        # The bundled GPO enables FIPS mode, which blocks the MD5 that New-Password (Zulu,
-        # -SaltPhrase) relies on. Set it to 0 rather than removing it: registry policy values
-        # stay behind, so machines that already applied FIPS have to be switched back.
-        Set-GPRegistryValue -Name 'Domain Good-GPO' -Key 'HKLM\System\CurrentControlSet\Control\Lsa\FIPSAlgorithmPolicy' `
-            -ValueName 'Enabled' -Type DWord -Value 0 -ErrorAction Stop | Out-Null
-        # DCs accept a user's previous password over NTLM for 60 minutes after a change or
-        # reset (KB 906305), which would leave rotated passwords usable. 0 disables that; only
-        # DCs read the value.
-        Set-GPRegistryValue -Name 'Domain Good-GPO' -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' `
-            -ValueName 'OldPasswordAllowedPeriod' -Type DWord -Value 0 -ErrorAction Stop | Out-Null
+        $target = Get-CcdcDomainRootDn
+        $commonName = 'CCDC v1 Domain Common Baseline'
+        Import-CcdcGpo -Name $commonName -BackupRoot $BackupRoot | Out-Null
+        Add-CcdcGpoLink -Name $commonName -Target $target -Enforced
+        $defenderName = 'CCDC v1 Defender Baseline'
+        Import-CcdcGpo -Name $defenderName -BackupRoot $BackupRoot | Out-Null
+        Add-CcdcGpoLink -Name $defenderName -Target $target -Enforced
     }
 }

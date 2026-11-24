@@ -3,8 +3,8 @@ function Add-DomainFirewallPortRule {
     .SYNOPSIS
         Adds or updates a named firewall allow rule in a computer-targeted domain GPO.
     .DESCRIPTION
-        Creates one GPO per rule name, links it at the domain root, and filters it to
-        the specified computer accounts. Use this for ports that must survive the
+        Imports a draft firewall-exception template as one GPO per rule name, links it
+        at the domain root, and filters it to the specified computer accounts. Use this for ports that must survive the
         domain firewall policy's disabled local-policy merge.
     .PARAMETER Port
         Ports and ranges, for example 5432, '50000-50100', or 21, '50000-50100'.
@@ -35,8 +35,9 @@ function Add-DomainFirewallPortRule {
         $domain = Get-ADDomain -ErrorAction Stop
         $policyStore = "$($domain.DNSRoot)\$gpoName"
         $target = $domain.DistinguishedName
-        $gpo = Get-GPO -Name $gpoName -ErrorAction Ignore
-        if (-not $gpo) { $gpo = New-GPO -Name $gpoName -ErrorAction Stop }
+        if (-not $script:CcdcGpoActiveBackupRoot) { throw 'The draft GPO backup root is not initialized.' }
+        $gpo = Import-CcdcGpo -Name 'CCDC v1 Custom Firewall Port Exception' `
+            -BackupRoot $script:CcdcGpoActiveBackupRoot -TargetName $gpoName
         $existingRule = Get-NetFirewallRule -PolicyStore $policyStore -Name $ruleName -ErrorAction Ignore
         if ($existingRule) {
             Remove-NetFirewallRule -PolicyStore $policyStore -Name $ruleName -ErrorAction Stop

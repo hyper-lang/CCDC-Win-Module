@@ -2,55 +2,31 @@ function Link-DcAllowAdGpo {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$BackupRoot)
 
-    Invoke-HardeningOperation -OperationName 'Link DC Allow AD GPO' -ScriptBlock {
-        # Firewall profiles come from the root-linked domain firewall GPO; this GPO layers
-        # the DC-only allow rules on top of it.
-        $gpo = Import-CcdcGpo -Name 'DC Allow AD' -BackupRoot $BackupRoot
-
-        # The bundled backup has two misspelled custom rule names. Correct the imported
-        # GPO's display names without changing the rules' ports, scope, or enabled state.
-        $policyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$($gpo.DisplayName)"
-        foreach ($ruleName in @(
-            @{ Old = 'kerberros password change tcp'; New = 'Kerberos password change TCP' }
-            @{ Old = 'kerberros password change udp'; New = 'Kerberos password change UDP' }
-        )) {
-            $typoRules = @(Get-NetFirewallRule -PolicyStore $policyStore -DisplayName $ruleName.Old -ErrorAction Stop)
-            if ($typoRules.Count -gt 0) {
-                Set-NetFirewallRule -PolicyStore $policyStore -DisplayName $ruleName.Old `
-                    -NewDisplayName $ruleName.New -ErrorAction Stop
-                Write-Status "Corrected firewall rule name '$($ruleName.Old)' to '$($ruleName.New)' in '$($gpo.DisplayName)'"
-            }
-        }
-
-        # SYSVOL replication: DFSR talks RPC between DCs from dfsrs.exe in both directions.
-        Set-CcdcGpoFirewallRule -GpoName $gpo.DisplayName -Rule @{
-            Name = 'CCDC-DFSR-RPC-In'; DisplayName = 'CCDC DFS Replication (RPC-In)'
-            Direction = 'Inbound'; Protocol = 'TCP'; LocalPort = 'RPC'
-            Program = '%SystemRoot%\system32\dfsrs.exe'
-        }
-        Set-CcdcGpoFirewallRule -GpoName $gpo.DisplayName -Rule @{
-            Name = 'CCDC-DFSR-Out'; DisplayName = 'CCDC DFS Replication (TCP-Out)'
-            Direction = 'Outbound'; Protocol = 'TCP'
-            Program = '%SystemRoot%\system32\dfsrs.exe'
-        }
-        # Tools on a DC that open their own RPC sessions to other DCs (Backup-GPO/Import-GPO
-        # against the PDC on a rerun, repadmin) are stopped by the domain outbound Block; lsass
-        # replication has its own rule. Firewall rules cannot name an AD group, so the DC
-        # addresses are read from AD on every run; rerun after adding a DC or changing its IP.
-        $dcAddresses = @(Get-ADDomainController -Filter * -ErrorAction Stop |
-            ForEach-Object { $_.IPv4Address; $_.IPv6Address } | Where-Object { $_ } | Sort-Object -Unique)
-        if ($dcAddresses.Count -eq 0) { throw 'No domain controller IP addresses were found in Active Directory.' }
-        Set-CcdcGpoFirewallRule -GpoName $gpo.DisplayName -Rule @{
-            Name = 'CCDC-DC-RPC-Out'; DisplayName = 'CCDC RPC to domain controllers (TCP-Out)'
-            Direction = 'Outbound'; Protocol = 'TCP'; RemotePort = @('135', '49152-65535')
-            RemoteAddress = $dcAddresses
-        }
-        Write-Status "Outbound RPC between domain controllers allowed for: $($dcAddresses -join ', ')"
+    Invoke-HardeningOperation -OperationName 'Link Domain Controller Baseline' -ScriptBlock {
+        $baselineName = 'CCDC Domain Controller Baseline'
+        # Static LDAP settings, Kerberos rules, and DFSR rules are carried by the draft.
+        $gpo = Import-CcdcGpo -Name 'DC Allow AD' -BackupRoot $BackupRoot -TargetName $baselineName
+        # Enumerate every DC, link to each parent OU, and security-filter to the built-in
+        # Domain Controllers group. This also protects non-DC computers if a DC shares an OU.
         $targets = Get-CcdcDomainControllersOu
         foreach ($target in $targets) {
-            Add-CcdcGpoLink -Name $gpo.DisplayName -Target $target -Enforced
+            Add-CcdcGpoLink -Name $baselineName -Target $target `
+                -SecurityFilterGroup @('Domain Controllers') -Enforced
         }
-        Write-Status -Level Success "Imported 'DC Allow AD' and linked it to $($targets.Count) Domain Controllers OU(s)" `
-            -LogMessage "Imported GPO 'DC Allow AD' and linked to $($targets -join '; ')"
+
+        # Retire links left by earlier runs of the separate firewall-only GPO after the
+        # merged baseline is in place. The pre-hardening GPO backup preserves the old GPO.
+        $legacyGpo = Get-GPO -Name 'DC Allow AD' -ErrorAction Ignore
+        if ($legacyGpo) {
+            foreach ($target in $targets) {
+                $inheritance = Get-GPInheritance -Target $target -ErrorAction Stop
+                if (@($inheritance.GpoLinks | Where-Object DisplayName -eq 'DC Allow AD').Count -gt 0) {
+                    Remove-GPLink -Name 'DC Allow AD' -Target $target -Confirm:$false -ErrorAction Stop
+                }
+            }
+            Remove-GPO -Name 'DC Allow AD' -Confirm:$false -ErrorAction Stop
+        }
+        Write-Status -Level Success "Linked '$baselineName' to $($targets.Count) DC OU(s), filtered to all Domain Controllers" `
+            -LogMessage "Imported and linked merged DC baseline to: $($targets -join '; ')"
     }
 }
