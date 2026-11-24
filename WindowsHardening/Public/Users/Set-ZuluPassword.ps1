@@ -19,9 +19,7 @@
     ,
         [string]$StepLabel
     )
-    if (-not $State) { $State = Resolve-HardeningState -State $State }
-
-
+    begin { if (-not $State) { $State = Resolve-HardeningState -State $State } }
     process {
         if ($Help) {
             Write-Host "Usage: Set-ZuluPassword [options]" -ForegroundColor Green
