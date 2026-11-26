@@ -104,6 +104,7 @@
         'Restore-RegistrySecurityValues'
         'Install-NXLog'
         'Install-Fibratus'
+        'Install-AppControl'
     )
 
     AliasesToExport = @()
