@@ -14,7 +14,7 @@ function Remove-AdminUsers {
     if (-not $State) { $State = Resolve-HardeningState -State $State }
 
     Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName "Remove Admin Users" -ScriptBlock {
-        $isDC = $script:HardeningContext.OS.IsDomainController
+        $isDC = $State.Context.OS.IsDomainController
 
         if ($isDC) {
             Write-Status "Cleaning administrator memberships on the domain while preserving Domain Admins in BUILTIN\Administrators" -State $State
