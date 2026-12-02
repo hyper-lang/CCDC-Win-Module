@@ -129,6 +129,11 @@ only listed functions are visible outside the module. That means:
   call them.
 - Removing a function file without removing its manifest entry causes no error on
   import either. Check with the script in [Testing](#testing).
+- A dispatcher can keep its helpers private: only `Install-AppControl` is in
+  `FunctionsToExport`; `Install-WdacAppControl` and `Install-AppLockerAppControl`
+  live in `Dev/Install-AppControl.ps1` and are not exported. `Install-AppControl`
+  only detects which path applies and dispatches to one of them - never both in
+  one run.
 
 ---
 
