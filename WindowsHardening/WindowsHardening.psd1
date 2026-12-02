@@ -58,6 +58,7 @@
         'Invoke-ServiceHardening'
         'Disable-UnusedNetworkProtocols'
         'Mitigate-EternalBlue'
+        'Enable-Defender'
         'Set-RestrictedExecutionPolicy'
 
         # -- Public/TH-IR/ ----------------------------------------------------
