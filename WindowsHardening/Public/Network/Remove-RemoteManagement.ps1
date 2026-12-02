@@ -65,6 +65,7 @@
     )
 
     Invoke-HardeningOperation -OperationName "Remove Remote Management" -ScriptBlock {
+        $nlaFailure = $null
 
         # -- 1. WinRM ---------------------------------------------------------
         if (-not $SkipWinRM) {
@@ -165,10 +166,28 @@
             # Enforce NLA (Network Level Authentication) even if RDP is somehow re-enabled
             try {
                 $nlaKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
-                Set-ItemProperty -Path $nlaKey -Name UserAuthentication -Value 1 -Type DWord -Force -ErrorAction SilentlyContinue
-                Write-Status -Level Success -Tag RDP "NLA enforced (UserAuthentication=1)" -LogMessage "NLA enforced on RDP-Tcp listener"
+                $nlaWriteError = $null
+                try {
+                    Set-ItemProperty -Path $nlaKey -Name UserAuthentication -Value 1 -Type DWord -Force -ErrorAction Stop
+                } catch {
+                    $nlaWriteError = $_.Exception.Message
+                }
+                $nlaValue = $null
+                try {
+                    $nlaValue = (Get-ItemProperty -Path $nlaKey -Name UserAuthentication -ErrorAction Stop).UserAuthentication
+                } catch {
+                    if (-not $nlaWriteError) { $nlaWriteError = $_.Exception.Message }
+                }
+                if ($nlaValue -eq 1) {
+                    Write-Status -Level Success -Tag RDP "NLA enforced (UserAuthentication=1)" -LogMessage "NLA enforced on RDP-Tcp listener"
+                } else {
+                    $nlaFailure = "$nlaKey [UserAuthentication]: value is '$nlaValue', expected '1'"
+                    if ($nlaWriteError) { $nlaFailure += "; error: $nlaWriteError" }
+                    Write-Status -Level Warning -Tag RDP "Could not enforce NLA: $nlaFailure"
+                }
             } catch {
-                Write-Status -Level Warning -Tag RDP "Could not enforce NLA: $($_.Exception.Message)"
+                $nlaFailure = "$nlaKey [UserAuthentication]: $($_.Exception.Message)"
+                Write-Status -Level Warning -Tag RDP "Could not enforce NLA: $nlaFailure"
             }
 
             # Remove RDP firewall rules
@@ -263,6 +282,10 @@
             }
         } catch {
             Write-Status -Level Warning -Tag Telnet "$($_.Exception.Message)" -LogMessage "Could not remove Telnet Client: $($_.Exception.Message)"
+        }
+
+        if ($nlaFailure) {
+            throw "Remote Management failed to enforce NLA: $nlaFailure"
         }
 
         Write-Host ""
