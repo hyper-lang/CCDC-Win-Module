@@ -118,11 +118,13 @@ and Zulu's `zulu.log` / `users_zulu.csv`. Errors from a `Invoke-WindowsHardening
 run are also appended to `Desktop\hard.txt`.
 
 OS and AD status (version, domain controller or not, domain membership) is
-detected once, when the module is imported, and every function reads that cached
-result. The rest of setup (`Initialize-System`: log file, data-file check) runs
-automatically the first time a hardening step runs in a session, so functions can
-be called on their own; run `Initialize-System -Force` to start over with a new
-log file. `Get-HardeningContext` shows what the module detected.
+detected once, when the module is imported, and cached for the run: each run
+state (`$State`) gets a copy in its `Context.OS`, and every function reads that
+cached result through its `-State` parameter. The rest of setup
+(`Initialize-System`: log file, data-file check) runs once per run, the first
+time a hardening step runs, so functions can be called on their own; run
+`Initialize-System -Force` to start over with a new log file.
+`Get-HardeningContext` shows what the module detected.
 
 ---
 
@@ -344,7 +346,8 @@ Disable-UnusedNetworkProtocols
 
 Returns what the module currently knows about the machine: DC status, OS, log
 path, salt phrase, and so on. Populated by `Initialize-System`, which runs
-automatically on the first hardening step.
+automatically on the first hardening step. It returns a snapshot of the current
+run's `$State.Context`; pass `-State` to inspect a specific run.
 
 ```powershell
 Initialize-System
