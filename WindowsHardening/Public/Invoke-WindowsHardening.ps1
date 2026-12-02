@@ -240,14 +240,9 @@
         } else {
             Write-Host ""
             Write-Status -Level Warning "Disabling WinRM can end a WinRM session to this machine." -NoLog
-            $keepWinRMLabel = if ($SkipFirewall) { 'Yes - keep WinRM enabled' } else { 'Yes - keep WinRM enabled and allow TCP 5985/5986' }
-            $disableWinRMLabel = if ($SkipFirewall) { 'No  - disable WinRM' } else { 'No  - disable WinRM without preserving its firewall ports' }
             try {
-                $winrmChoice = Read-Choice -Prompt "Is WinRM needed on this machine?" -Default 'Y' -Options @(
-                    @{ Key = 'Y'; Label = $keepWinRMLabel; Value = 'keep' }
-                    @{ Key = 'N'; Label = $disableWinRMLabel; Value = 'disable' }
-                )
-                $SkipWinRM = $winrmChoice -eq 'keep'
+                $winrmChoice = Read-YesNo -Message "Is WinRM needed on this machine? Yes keeps WinRM enabled and allows TCP 5985/5986 unless -SkipFirewall; No disables WinRM without preserving its firewall ports. (y/n) "
+                $SkipWinRM = $winrmChoice -eq 'y'
             } catch {
                 Write-Status -Level Warning "Cannot ask in this session; WinRM will be disabled (pass -SkipWinRM to keep it)" `
                     -LogMessage "WinRM prompt unavailable: $($_.Exception.Message)"
@@ -285,11 +280,8 @@
             Write-Host ""
             Write-Status -Level Warning "Disabling RDP ends any RDP session to this machine, including yours." -NoLog
             try {
-                $rdpChoice = Read-Choice -Prompt "Is RDP needed on this machine?" -Default 'Y' -Options @(
-                    @{ Key = 'Y'; Label = 'Yes - keep RDP enabled and leave the group as is (same as -SkipRDP)'; Value = 'keep' }
-                    @{ Key = 'N'; Label = 'No  - disable RDP and reset the Remote Desktop Users group'; Value = 'disable' }
-                )
-                $SkipRDP = $rdpChoice -eq 'keep'
+                $rdpChoice = Read-YesNo -Message "Is RDP needed on this machine? Yes keeps RDP enabled and leaves the Remote Desktop Users group as is (same as -SkipRDP); No disables RDP and resets that group. (y/n) "
+                $SkipRDP = $rdpChoice -eq 'y'
             } catch {
                 Write-Status -Level Warning "Cannot ask in this session; RDP will be disabled (pass -SkipRDP to keep it)" `
                     -LogMessage "RDP prompt unavailable: $($_.Exception.Message)"

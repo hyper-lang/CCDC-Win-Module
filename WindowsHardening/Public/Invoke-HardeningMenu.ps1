@@ -1,14 +1,11 @@
 ﻿function Invoke-HardeningMenu {
     <#
     .SYNOPSIS
-        Interactive menu for running individual hardening steps or sections.
+        Interactive menu for the four primary hardening actions.
     .DESCRIPTION
-        Loops until Q. The main screen lists the sections; a section letter (U, N, S, L, P)
-        opens that section's options. Existing option numbers stay fixed and can be typed
-        from any screen: 1 runs the full sequence (Invoke-WindowsHardening, which starts a new
-        log), 2-4 run one section, 5-20 run single steps. Several options can be given at
-        once (e.g. 9,10,13 or 13-15) and run in the order typed. With -Force and
-        -Selection, runs one option and returns (no loop).
+        The four options are 1 (harden everything), A (re-run setup), B (browse folders
+        and run a function), and 0 (print the execution summary). With -Force and
+        -Selection <key>, runs one of these options for scripting and returns.
     #>
     [CmdletBinding()]
     param(
@@ -126,107 +123,6 @@
             '1'  {
                 Invoke-WindowsHardening -FirewallPorts $FirewallPorts -AdditionalPorts $AdditionalPorts -PreserveManagementPort:$PreserveManagementPort -SplunkIP $SplunkIP -SaltPhrase $SaltPhrase
             }
-            '2'  {
-                Invoke-UserHardening -SaltPhrase $SaltPhrase
-            }
-            '3'  {
-                Invoke-NetworkHardening -FirewallPorts $FirewallPorts -AdditionalPorts $AdditionalPorts -PreserveManagementPort:$PreserveManagementPort
-            }
-            '4'  {
-                Invoke-ServiceHardening
-            }
-
-            # -- Users & Credentials ------------------------------------------
-            '5'  {
-                Set-ZuluPassword -SaltPhrase $SaltPhrase
-            }
-            '6'  {
-                Set-AdministratorPassword -SaltPhrase $SaltPhrase
-            }
-            '7'  {
-                Remove-RDPUsers
-            }
-            '8'  {
-                Add-RDPUsers
-            }
-            '9'  {
-                Remove-AdminUsers
-            }
-            '10' {
-                Protect-Mimikatz
-            }
-
-            # -- Network & Remote Access --------------------------------------
-            '11' {
-                Set-FirewallConfiguration -FirewallPorts $FirewallPorts -AdditionalPorts $AdditionalPorts -PreserveManagementPort:$PreserveManagementPort
-            }
-            '12' {
-                if ($PreserveManagementPort) {
-                    Write-Host "This will disable RDP, Remote Registry, and SSH (WinRM kept: -PreserveManagementPort)." -ForegroundColor Yellow
-                } else {
-                    Write-Host "This will disable WinRM, RDP, Remote Registry, and SSH." -ForegroundColor Yellow
-                }
-                Write-Host "If you are connected via RDP or WinRM, your session may end." -ForegroundColor Yellow
-                if ((Read-YesNo -Message "Continue? (y/n) ") -eq 'y') {
-                    Remove-RemoteManagement -SkipWinRM:$PreserveManagementPort
-                } else {
-                    Write-Status -Level Skip "Cancelled"
-                }
-            }
-            '19' {
-                Initialize-System   # loads ports.json so the list shows port descriptions
-                $isDC = $script:HardeningContext.OS.IsDomainController
-                $portInput = if ($AdditionalPorts) { $AdditionalPorts } else {
-                    Read-Choice -Title "Ports to open" -Prompt "Ports" -Options @(Get-FirewallPortOptions) `
-                        -Multiple -AllowCustom -AllowQuit `
-                        -ValidateCustom { param($value) (ConvertTo-PortList -Ports $value)[0] }
-                }
-                if (-not $portInput) {
-                    Write-Status -Level Skip "Cancelled"
-                    return
-                }
-                $protocol = Read-Choice -Prompt "Protocol" -Default $(if ($isDC) { 'B' } else { 'T' }) -Options @(
-                    @{ Key = 'T'; Label = 'TCP'; Value = 'TCP' }
-                    @{ Key = 'U'; Label = 'UDP'; Value = 'UDP' }
-                    @{ Key = 'B'; Label = 'Both'; Value = 'Both' }
-                )
-                Add-FirewallPort -Ports $portInput -Protocol $protocol
-            }
-            '20' {
-                Create-CCDCUsers -SaltPhrase $SaltPhrase
-            }
-
-            # -- Services -----------------------------------------------------
-            '13' {
-                Disable-UnusedNetworkProtocols
-            }
-            '14' {
-                Mitigate-EternalBlue
-            }
-
-            # -- Monitoring & Patching -----------------------------------------
-            '15' {
-                Enable-AdvancedAuditing
-                # Also set separately so logging is on even if auditing fails partway.
-                try {
-                    Set-NetFirewallProfile -Name Domain,Public,Private -LogAllowed True -LogBlocked True
-                    Write-Status -Level Success "Firewall logging enabled (allowed + blocked)" -LogMessage "Enabled firewall logging"
-                } catch {
-                    Write-Status -Level Warning "Could not enable firewall logging: $($_.Exception.Message)"
-                }
-            }
-            '16' {
-                $ip = if ($SplunkIP) { $SplunkIP } else { Read-HostAddress -Prompt "Splunk server IP" }
-                # splunk.ps1 detects the Windows version itself.
-                Install-Splunk -IP $ip
-            }
-            '17' {
-                Install-EternalBluePatch
-            }
-            '18' {
-                Set-RestrictedExecutionPolicy
-            }
-
             Default {
                 Write-Status -Level Warning "Invalid selection: '$Choice'" -NoLog
             }
