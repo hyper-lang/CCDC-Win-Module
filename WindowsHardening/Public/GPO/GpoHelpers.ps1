@@ -379,13 +379,14 @@ function Invoke-CcdcGpoLinkOperation {
         [Parameter(Mandatory=$true)][string]$Target,
         [string[]]$SecurityFilter,
         [string[]]$SecurityFilterGroup,
-        [switch]$Enforced
+        [switch]$Enforced,
+        [object]$State = $null
     )
 
     $gpo = Import-CcdcGpo -Name $Name -BackupRoot $BackupRoot
     Add-CcdcGpoLink -Name $gpo.DisplayName -Target $Target -SecurityFilter $SecurityFilter `
         -SecurityFilterGroup $SecurityFilterGroup -Enforced:$Enforced
-    Write-Status -Level Success "Imported '$Name' and linked it to $Target" -LogMessage "Imported GPO '$Name' and linked to '$Target'"
+    Write-Status -Level Success "Imported '$Name' and linked it to $Target" -LogMessage "Imported GPO '$Name' and linked to '$Target'" -State $State
 }
 
 function Get-CcdcDomainRootDn {
@@ -845,9 +846,11 @@ function Add-CcdcServiceRoleGpo {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$Role,
-        [Parameter(Mandatory=$true)][string[]]$ComputerName
+        [Parameter(Mandatory=$true)][string[]]$ComputerName,
+        [object]$State = $null
     )
 
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
     $definition = $script:CcdcServiceRoles[$Role]
     if (-not $definition) { throw "Unknown service role '$Role'" }
     $gpoName = $definition.GpoName
@@ -886,7 +889,7 @@ function Add-CcdcServiceRoleGpo {
                     RemotePort = @('135', '49152-65535')
                     RemoteAddress = $caAddresses
                 }
-                Write-Status "Outbound RPC to AD CS server(s) allowed in domain firewall GPO for: $($caAddresses -join ', ')"
+                Write-Status "Outbound RPC to AD CS server(s) allowed in domain firewall GPO for: $($caAddresses -join ', ')" -State $State
             }
         }
     }
@@ -901,5 +904,5 @@ function Add-CcdcServiceRoleGpo {
 
     Add-CcdcGpoLink -Name $gpo.DisplayName -Target (Get-CcdcDomainRootDn) -SecurityFilter $ComputerName
     Write-Status -Level Success "Created/updated '$gpoName' for $($ComputerName -join ', ')" `
-        -LogMessage "Created/updated '$gpoName' for computer account(s): $($ComputerName -join ', ')"
+        -LogMessage "Created/updated '$gpoName' for computer account(s): $($ComputerName -join ', ')" -State $State
 }

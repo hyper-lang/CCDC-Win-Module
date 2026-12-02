@@ -99,8 +99,10 @@ The root module runs top to bottom, once per import:
 
 1. **Paths.** It sets `$script:DataPath` (the `Data/` folder next to the module) and
    `$script:DefaultLogPath` (`C:\Windows\Logs\Hardening`).
-2. **Shared state.** It creates `$script:HardeningContext`, `$script:LogFile`,
-   `$script:log` and `$script:OperationResults`. See the next section.
+2. **Run state.** It defines the per-run state constructors
+   (`New-HardeningContext`, `New-HardeningRunState`, `Resolve-HardeningState`)
+   and the import-time OS cache `$script:ImportOsInfo`. No run state is created
+   at import; callers create one per run. See the next section.
 3. **Dot-sourcing.** It dot-sources every `Public/**/*.ps1`, sorted by full path, then
    every `Dev/*.ps1`. Functions defined this way live in module scope, so they can call
    each other in any order. **Top-level code in a file also runs at this point.** A few
@@ -110,8 +112,9 @@ The root module runs top to bottom, once per import:
    top-level code to constants. Don't call functions there, because the file defining
    them may not have been sourced yet.
 4. **OS detection.** It calls `Get-OperatingSystemInfo` once, which caches the result in
-   `$script:HardeningContext.OS`. If detection throws, the module still imports, with a
-   warning.
+   `$script:ImportOsInfo`. Each new run state copies that record into its own
+   `Context.OS`, so the CIM/WMI queries run once per import, not once per step. If
+   detection throws, the module still imports, with a warning.
 
 Logging and the data files are **not** set up at import. That happens on first use (see
 [Initialization](#initialization)), so importing the module has no side effects on the
@@ -133,37 +136,65 @@ only listed functions are visible outside the module. That means:
 ---
 
 ## Shared state and the hardening context
+Each run gets its own state object, `$State`, created by `New-HardeningRunState`
+and resolved by `Resolve-HardeningState` (which returns a state passed in, or a
+fresh one if none was given). Functions take the run state as a `-State`
+parameter and pass it down to the functions they call. Nothing uses globals
+except the `$global:Error` bookkeeping described in the pitfalls section. The
+only module-scoped values are import-time or constant: `$script:DataPath`,
+`$script:DefaultLogPath`, `$script:ImportOsInfo` (the OS record detected at
+import), and `$script:TrackedOperations` (defined by `Log.ps1`).
 
-All shared state is module-scoped (`$script:`). Nothing uses globals except the
-`$global:Error` bookkeeping described in the pitfalls section.
+`$State` carries the per-run context and the run's results:
 
-| Variable | Set by | Holds |
+| Field | Set by | Holds |
 |---|---|---|
-| `$script:HardeningContext.OS` | `Get-OperatingSystemInfo` at import | OS object (below); `$null` if detection failed |
-| `$script:HardeningContext.LogPath` | `Start-HardeningLog` | Log directory; also where the `fwback_<timestamp>.wfw` firewall backups and Zulu output go |
-| `$script:HardeningContext.CurrentUser` | `Initialize-System` | `DOMAIN\user` running the module |
-| `$script:HardeningContext.Ports` | `Initialize-Context` | Parsed `ports.json`, or `$script:FallbackPorts` |
-| `$script:HardeningContext.Initialized` | `Initialize-System` | Whether setup has run this session |
-| `$script:DataPath` | `.psm1` | Path to `Data/` |
-| `$script:LogFile` | `Start-HardeningLog` | Current log file; `$null` means logging is off (Write-Log does nothing) |
-| `$script:log` | `Set-OperationStatus` | Map of operation name to status text, shown by `Show-OperationSummary` |
-| `$script:OperationResults` | `Invoke-HardeningOperation` | `Total` / `Successful` / `Failed` / `Skipped` counters and `Warnings` |
-| `$script:TrackedOperations` | `Log.ps1` | Operation names pre-filled as "Not executed" in the summary |
-| `$script:NextStepLabel` | Orchestrators | One-shot step label like `Users 2/6` (see [Orchestrators](#orchestrators)) |
+| `$State.Context.OS` | `Get-OperatingSystemInfo` at import (copied in) | OS object (below); `$null` if detection failed |
+| `$State.Context.LogPath` | `Start-HardeningLog` | Log directory; also where the `fwback_<timestamp>.wfw` firewall backups and Zulu output go |
+| `$State.Context.CurrentUser` | `Initialize-System` | `DOMAIN\user` running the module |
+| `$State.Context.Ports` | `Initialize-Context` | Parsed `ports.json`, or `$script:FallbackPorts` |
+| `$State.Context.Initialized` | `Initialize-System` | Whether setup has run for this `$State` |
+| `$State.DataPath` | `.psm1` | Path to `Data/` |
+| `$State.LogFile` | `Start-HardeningLog` | Current log file; `$null` means logging is off (Write-Log does nothing) |
+| `$State.Log` | `Set-OperationStatus` | Map of operation name to status text, shown by `Show-OperationSummary` |
+| `$State.OperationResults` | `Invoke-HardeningOperation` | `Total` / `Successful` / `Failed` / `Skipped` counters and `Warnings` |
+| `$State.Results` / `$State.LogEvents` | Steps / logging | Thread-safe queues holding operation results and log events for this run |
+| `$State.SyncRoot` | `New-HardeningRunState` | Lock object that serializes summary updates and log-file writes for this run |
+| `$State.RunId` / `$State.StartedAt` | `New-HardeningRunState` | Unique id and start time for this run |
 
 The OS object's properties are `Caption`, `Version`, `BuildNumber`, `OSVersion` (for
 example `Windows Server 2022`), `OSFamily` (for example `Server2022` or `Client10`,
 which is what `-OSCompatibility` matches against), `Edition`, `IsServer`, `IsServerCore`,
 `ProductType`, `IsDomainController`, `IsDomainJoined`, `Domain` and `Workgroup`.
 
-**Always read DC status from `$script:HardeningContext.OS.IsDomainController`** (or
-`(Get-OperatingSystemInfo).IsDomainController`, which returns the cached object). Don't
-call `Test-IsDomainController` directly; it's the raw probe that detection uses.
+**Always read DC status from `$State.Context.OS.IsDomainController`** (or
+`(Get-OperatingSystemInfo -State $State).IsDomainController`, which returns the
+cached object). Don't call `Test-IsDomainController` directly; it's the raw probe
+that detection uses.
 
-`Get-HardeningContext` returns a snapshot (a shallow copy) of the context. It's handy
-for debugging from a session: `Get-HardeningContext | Format-List`.
+`Get-HardeningContext` returns a snapshot (a shallow copy) of the run's context.
+It's handy for debugging from a session: `Get-HardeningContext | Format-List`.
+Pass `-State` to inspect a specific run's context.
 
----
+One holdout: `Invoke-DomainHardening` still sets the module-scoped
+`$script:NextStepLabel` for its step labels instead of `$State.NextStepLabel`.
+
+### Run state and concurrency prep
+
+The `-State` threading is prep for concurrency, and nothing runs in parallel
+yet — no `Start-Job`, no `ForEach-Object -Parallel`, no runspaces. The idea is
+that if steps ever run in parallel, they will share one per-run `$State`
+instead of module-scoped variables. Until then the threading is prep only.
+
+It already pays off sequentially, because `$State` is also a cache.
+`Initialize-System` runs once per `$State` (guarded by
+`$State.Context.Initialized`), the ports database is read and parsed once into
+`$State.Context.Ports`, the current user is resolved once into
+`$State.Context.CurrentUser`, and the log path is resolved once into
+`$State.Context.LogPath`. Functions read those from `$State` instead of
+re-deriving them on every call, so a run does less redundant work (fewer
+repeated CIM/WMI queries and file reads) and feels faster. The steps still run
+one after another.
 
 ## Initialization
 
@@ -172,10 +203,10 @@ run it returns immediately unless `-Force` is given.
 
 ```
 Initialize-System [-Force] [-LogPath <dir>]
-  1. Initialized = $true          (set first: see "recursion" below)
+  1. `$State.Context.Initialized = $true`          (set first: see "recursion" below)
   2. OS = Get-OperatingSystemInfo (returns the cached object from import)
   3. CurrentUser                  set here so the log header can include it
-  4. Start-HardeningLog           new Hardening_<timestamp>.log; resets counters and $script:log
+  4. Start-HardeningLog           new Hardening_<timestamp>.log; resets counters and $State.Log
   5. Reset-OperationStatus        pre-fills every $script:TrackedOperations name as "Not executed"
   6. Initialize-Context           an operation of its own, "Initialize Context":
                                     - downloads any missing Data/ file from $script:CcdcRepoUrl

@@ -35,16 +35,18 @@ function Link-ServerServiceGpo {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][ValidateSet('Database', 'SQLBrowser', 'WinRM', 'SSH', 'LinuxSSH', 'RDP', 'FTP', 'SMB', 'Ping', 'SNMP', 'ADCS', 'XAMPP', 'MySQLMariaDB')][string]$Role,
-        [Parameter(Mandatory=$true)][string[]]$ComputerName
+        [Parameter(Mandatory=$true)][string[]]$ComputerName,
+        [object]$State = $null
     )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
     if (-not $ComputerName -or $ComputerName.Count -eq 0) { return }
     $operationName = if ($Role -eq 'WinRM') { 'Link WinRM Management GPO' } else { "Link $Role Access GPO" }
-    Invoke-HardeningOperation -OperationName $operationName -TargetComputerName $ComputerName -ScriptBlock {
-        Add-CcdcServiceRoleGpo -Role $Role -ComputerName $ComputerName
+    Invoke-HardeningOperation -State $State -OperationName $operationName -TargetComputerName $ComputerName -ScriptBlock {
+        Add-CcdcServiceRoleGpo -Role $Role -ComputerName $ComputerName -State $State
         if ($Role -eq 'FTP') {
                 Write-Status -Level Warning "IIS FTP passive data is configured for TCP 50000-50100. Confirm any external firewall/NAT forwards this range to the FTP server. For FileZilla or another FTP server, add its configured passive range: Add-DomainFirewallPortRule -Name <name> -ComputerName <server> -Port '<low>-<high>'" `
-                -LogMessage 'FTP role: TCP 21 plus bounded passive TCP 50000-50100; IIS range and GPO firewall range are aligned.'
+                -LogMessage 'FTP role: TCP 21 plus bounded passive TCP 50000-50100; IIS range and GPO firewall range are aligned.' -State $State
         }
     }
 }

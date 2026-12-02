@@ -1,8 +1,11 @@
 function Link-DomainAuditGpo {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$BackupRoot)
+    param([Parameter(Mandatory=$true)][string]$BackupRoot,
+        [object]$State = $null
+    )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
-    Invoke-HardeningOperation -OperationName 'Link Domain Audit Baseline GPO' -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Link Domain Audit Baseline GPO' -ScriptBlock {
         $gpoName = 'CCDC v1 Domain Audit'
         $gpo = Import-CcdcGpo -Name $gpoName -BackupRoot $BackupRoot
         # Register the draft's advanced audit CSV with the native Audit Configuration CSE.
@@ -10,6 +13,6 @@ function Link-DomainAuditGpo {
         Add-CcdcGpoLink -Name $gpo.DisplayName -Target (Get-CcdcDomainRootDn) -Enforced
 
         Write-Status -Level Success "Imported and linked '$gpoName' at the domain root" `
-            -LogMessage "Imported and linked draft GPO '$gpoName' at the domain root"
+            -LogMessage "Imported and linked draft GPO '$gpoName' at the domain root" -State $State
     }
 }

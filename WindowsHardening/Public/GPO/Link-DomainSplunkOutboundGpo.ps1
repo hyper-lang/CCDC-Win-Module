@@ -2,8 +2,10 @@ function Link-DomainSplunkOutboundGpo {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$BackupRoot,
-        [Parameter(Mandatory=$true)][string]$SplunkIP
+        [Parameter(Mandatory=$true)][string]$SplunkIP,
+        [object]$State = $null
     )
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
 
     $splunkRemoteAddresses = @(Resolve-CcdcFirewallRemoteAddress -HostNameOrAddress $SplunkIP)
 
@@ -32,7 +34,7 @@ function Link-DomainSplunkOutboundGpo {
         throw "Splunk draft backup '$draftName' lacks outbound TCP rule(s) for port(s) $($missingDraftPorts -join ', '); refusing to import or link it."
     }
 
-    Invoke-HardeningOperation -OperationName 'Link Domain Splunk Outbound GPO' -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Link Domain Splunk Outbound GPO' -ScriptBlock {
         $stage = 'resolve domain root'
         try {
             $target = Get-CcdcDomainRootDn
@@ -119,10 +121,10 @@ function Link-DomainSplunkOutboundGpo {
             Add-CcdcGpoLink -Name $gpo.DisplayName -Target $target `
                 -SecurityFilterGroup @('Domain Computers', 'Domain Controllers') -Enforced
             Write-Status -Level Success "Scoped imported Splunk outbound TCP 9997 and 8000 to $($splunkRemoteAddresses -join ', ')" `
-                -LogMessage "Splunk outbound GPO remote addresses: $($splunkRemoteAddresses -join ', ')"
+                -LogMessage "Splunk outbound GPO remote addresses: $($splunkRemoteAddresses -join ', ')" -State $State
         } catch {
             Write-Status -Level Error "Splunk GPO stage '$stage' failed" `
-                -LogMessage "Splunk GPO stage '$stage' failed: $($_.Exception.Message)"
+                -LogMessage "Splunk GPO stage '$stage' failed: $($_.Exception.Message)" -State $State
             throw
         }
     }
