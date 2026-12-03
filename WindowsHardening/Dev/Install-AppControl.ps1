@@ -103,8 +103,11 @@ function Install-AppLockerAppControl {
         & sc.exe config AppIDSvc start= auto | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "sc.exe config AppIDSvc start= auto failed with exit code $LASTEXITCODE." }
         if ($service.Status -ne 'Running') { Start-Service -Name AppIDSvc -ErrorAction Stop }
-        $enforceEdition = $editionId -match 'Enterprise|Education' -or $os.Caption -match 'Enterprise|Education'
+        $enforceEdition = $editionId -match 'Enterprise|Education|Server' -or $os.Caption -match 'Enterprise|Education|Server'
         $actualMode = if ($Mode -eq 'Enforced' -and $enforceEdition) { 'Enforced' } else { 'AuditOnly' }
+        # The AppLocker XML schema (EnforcementModeType) accepts 'Enabled',
+        # 'AuditOnly', and 'NotConfigured' — 'Enforced' is not a valid value.
+        $xmlMode = if ($actualMode -eq 'Enforced') { 'Enabled' } else { 'AuditOnly' }
         if ($Mode -eq 'Enforced' -and -not $enforceEdition) { Write-Status -Level Warning "AppLocker enforcement is unavailable on $($os.Edition); applying AuditOnly." }
         if ($PolicyPath -or $PolicyUrl) {
             $appPolicy = $PolicyPath
@@ -118,17 +121,25 @@ function Install-AppLockerAppControl {
             $defaultPolicyTemplate = Join-Path $PSScriptRoot '..\Data\Default-AppLocker-Policy.xml'
             if (-not (Test-Path -LiteralPath $defaultPolicyTemplate -PathType Leaf)) { throw "Default AppLocker policy template was not found: $defaultPolicyTemplate" }
             Copy-Item -LiteralPath $defaultPolicyTemplate -Destination $appXml -Force -ErrorAction Stop
-            if ($actualMode -eq 'AuditOnly') {
-                [xml]$appPolicyXml = Get-Content -LiteralPath $appXml -Raw -ErrorAction Stop
-                foreach ($collection in $appPolicyXml.AppLockerPolicy.RuleCollection) { $collection.SetAttribute('EnforcementMode','AuditOnly') }
-                $appPolicyXml.Save($appXml)
-            }
+            [xml]$appPolicyXml = Get-Content -LiteralPath $appXml -Raw -ErrorAction Stop
+            foreach ($collection in $appPolicyXml.AppLockerPolicy.RuleCollection) { $collection.SetAttribute('EnforcementMode', $xmlMode) }
+            $appPolicyXml.Save($appXml)
             Set-AppLockerPolicy -XmlPolicy $appXml -ErrorAction Stop
             Remove-Item -LiteralPath $appXml -Force -ErrorAction SilentlyContinue
         }
         $effective = Get-AppLockerPolicy -Effective -ErrorAction Stop
         $service = Get-Service -Name AppIDSvc -ErrorAction Stop
         if (-not $effective -or $service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw 'AppLocker verification failed: effective policy or AppIDSvc state is incorrect.' }
+        # The effective policy can lag behind Set-AppLockerPolicy, so
+        # re-read it a few times before concluding the mode did not apply.
+        $badModes = @()
+        for ($verifyAttempt = 1; $verifyAttempt -le 10; $verifyAttempt++) {
+            $effectiveXml = [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop)
+            $badModes = @($effectiveXml.AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -ne $xmlMode })
+            if (-not $badModes) { break }
+            Start-Sleep -Seconds 2
+        }
+        if ($badModes) { throw "AppLocker verification failed: expected EnforcementMode '$xmlMode' for mode '$actualMode' but found $(($badModes | ForEach-Object { "$($_.Type): $($_.EnforcementMode)" }) -join ', ')." }
         Write-Status -Level Success "AppLocker effective policy verified; AppIDSvc is Automatic and Running. Mode in effect: $actualMode."
     } finally { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -139,8 +150,8 @@ function Install-AppControl {
         Configures application control with WDAC when supported, otherwise AppLocker.
     .DESCRIPTION
         WDAC defaults to Audit mode. Enforced mode is an explicit operator choice.
-        AppLocker is enforced only on Enterprise/Education editions; other editions
-        receive an audit-only default policy.
+        AppLocker is enforced on Enterprise/Education editions and Windows Server;
+        other editions receive an audit-only default policy.
     .PARAMETER Mode
         WDAC policy mode: Audit (default) or Enforced. AppLocker follows the same
         request where enforcement is supported.
