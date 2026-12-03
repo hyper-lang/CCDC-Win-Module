@@ -103,6 +103,7 @@
         'Install-Edge'
         'Install-SysInternals'
         'Install-HardeningKitty'
+        'Install-AppControl'
     )
 
     AliasesToExport = @()

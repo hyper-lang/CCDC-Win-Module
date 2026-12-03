@@ -367,6 +367,28 @@ Install-Splunk -IP 10.0.0.5 -Version 2019
 
 ```
 
+### `Install-AppControl`
+
+Configures application control: WDAC where supported, otherwise AppLocker.
+`Install-AppControl` only detects which path applies and dispatches to one of
+two private helpers - never both in one run. WDAC is preferred when the OS is
+supported (Server 2016-2025, or Windows 10/11 non-Home), `CiTool.exe` is
+present in `System32`, and the ConfigCI cmdlets are available;
+`CiTool.exe` deploys the policy (`CiTool --update-policy`), hot-swapping it
+without a reboot on newer builds. If any WDAC prerequisite is missing
+(including `CiTool.exe`), AppLocker is used instead - AppLocker does not use
+`CiTool.exe`. `-Mode` defaults to `Audit`. Audit mode is VM-verified on both
+paths (WDAC on Server 2025, AppLocker on Server 2016). Enforced mode is
+untested; on the AppLocker path it only engages on Enterprise/Education
+editions, and the bundled template ships `EnforcementMode="NotConfigured"`,
+so whether enforcement actually engages there is an open question.
+
+```powershell
+Install-AppControl
+Install-AppControl -Mode Audit
+Install-AppControl -Mode Enforced
+```
+
 ### `Invoke-HardeningMenu`
 
 The menu has four options: `1` hardens everything, `A` re-runs setup, `B` browses
@@ -601,6 +623,14 @@ Commonly used parameters and their short aliases:
 |---|---|---|---|
 | `-IP` | string | Yes | Splunk server IP |
 | `-Version` | string | No | Override the auto-detected Windows version (`10`, `2019`, `2012R2`, or `Windows Server 2019`) |
+
+### `Install-AppControl` parameters
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `-Mode` | string | `Audit` | `Audit` or `Enforced`. Audit is VM-verified on both the WDAC and AppLocker paths; Enforced is untested |
+| `-PolicyPath` | string | — | Local WDAC policy (`.xml` or `.cip`) or AppLocker policy XML |
+| `-PolicyUrl` | string | — | Absolute HTTP/HTTPS URL for a WDAC policy or AppLocker XML (use only one of `-PolicyPath` / `-PolicyUrl`) |
 
 ### `Invoke-HardeningMenu` parameters
 
