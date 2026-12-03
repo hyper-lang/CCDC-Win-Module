@@ -8,8 +8,6 @@ protection for both Active Directory domain controllers and local
 - **PowerShell 5.1 compatible** for deployment on stock Windows PowerShell 5.1.
 - **Scriptable.** Every interactive prompt has a `-Parameter` and/or `-Force`
   equivalent.
-- **Backup/restore (experimental).** `Backup-WindowsState` / `Restore-WindowsState`
-  capture and restore machine state.
 
 ---
 
@@ -21,7 +19,6 @@ protection for both Active Directory domain controllers and local
 - [Domain Hardening](#domain-hardening)
 - [Functions](#functions)
 - [Parameters and Aliases](#parameters-and-aliases)
-- [Backup and Restore](#backup-and-restore)
 - [PS 5.1 Compatibility](#ps-51-compatibility)
 - [Troubleshooting](#troubleshooting)
 - [Security Notes](#security-notes)
@@ -106,7 +103,7 @@ WindowsHardening/
 │   │                ConvertTo-WordIndex
 │   └── Inject/      Reserved for inject-specific functions (empty for now)
 ├── Data/            ports.json, patchURLs.json, wordlist.txt
-└── Dev/             Experimental: Backup-WindowsState, Restore-WindowsState + helpers
+└── Dev/             Development-only functions and installers
 ```
 
 Small supporting files are read from `Data/`. The split GPO archives are fetched
@@ -290,14 +287,6 @@ firewall configuration, ZeroLogon firewall-rule changes, and firewall-rule clean
 management teardown. WinRM/RDP service choices and the other hardening steps still run; firewall
 port parameters are ignored.
 
-Optionally take a backup first (experimental):
-
-```powershell
-$backup = Backup-WindowsState
-# ...harden...
-Restore-WindowsState -BackupPath $backup.Path
-```
-
 ---
 
 ## Functions
@@ -317,19 +306,6 @@ Add-RDPUsers
 
 # Non-interactive
 Add-RDPUsers -Users ccdcuser1,ccdcuser2 -Force
-```
-
-### `Backup-WindowsState` (experimental)
-
-Captures full machine state (see [Backup and Restore](#backup-and-restore)).
-Always non-interactive. Returns an object with the created backup directory.
-
-```powershell
-$backup = Backup-WindowsState
-$backup.Path                         # C:\Windows\System32\wbem\.hb\2026-08-26_120000
-
-# Override the storage location
-$backup = Backup-WindowsState -BackupPath "D:\backups\machine1"
 ```
 
 ### `Disable-UnusedNetworkProtocols`
@@ -373,6 +349,7 @@ drive, and turns on firewall logging (allowed + blocked). Always non-interactive
 
 ```powershell
 Enable-AdvancedAuditing
+
 ```
 
 ### `Install-Splunk`
@@ -387,6 +364,7 @@ Install-Splunk -IP 10.0.0.5
 
 # Override the detected version (10, 2019, 2012R2, or "Windows Server 2019")
 Install-Splunk -IP 10.0.0.5 -Version 2019
+
 ```
 
 ### `Invoke-HardeningMenu`
@@ -399,7 +377,7 @@ elevated session. With `-Force -Selection`, one of these four actions runs and r
 # Interactive
 Invoke-HardeningMenu
 
-# Keep WinRM open when the firewall/network options run over a WinRM session
+# Keep WinRM reachable during the full hardening run
 Invoke-HardeningMenu -PreserveManagementPort
 
 # Non-interactive: run a specific option and exit
@@ -476,19 +454,6 @@ list (`ccdcuser1`, `ccdcuser2`). No prompts.
 Remove-RDPUsers
 ```
 
-### `Restore-WindowsState` (experimental)
-
-Restores a machine from a backup produced by `Backup-WindowsState`.
-`-BackupPath` is **mandatory** and must point to the timestamped backup
-subfolder. SHA256 checksums are verified before any restore; restore is aborted
-on mismatch. Domain controllers are **not** demoted. Irreversible items (prior
-passwords, AD objects) are logged to `MANUAL-RESET-REQUIRED.txt`.
-
-```powershell
-# Interactive not applicable — this is always parameter-driven
-Restore-WindowsState -BackupPath "C:\Windows\System32\wbem\.hb\2026-08-26_120000"
-```
-
 ### `Set-FirewallConfiguration`
 
 Consolidated firewall configuration. It always creates a high-priority
@@ -519,7 +484,7 @@ reported, since Block rules override Allow rules.
 ### `Add-FirewallPort`
 
 Opens extra inbound ports on an already-hardened firewall without resetting it
-(menu option 19). Existing rules for the port are reused, not duplicated.
+(available through the menu folder browser). Existing rules for the port are reused, not duplicated.
 
 ```powershell
 Add-FirewallPort -Ports 1433               # TCP (TCP + UDP on a DC)
@@ -630,12 +595,6 @@ Commonly used parameters and their short aliases:
 | `-Users` | string[] | Usernames to add |
 | `-Force` | switch | Skip prompts (with no `-Users`, becomes a no-op) |
 
-### `Backup-WindowsState` parameters
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `-BackupPath` | string | `C:\Windows\System32\wbem\.hb\` | Root backup directory (timestamped subfolder created) |
-
 ### `Install-Splunk` parameters
 
 | Parameter | Type | Required | Description |
@@ -648,18 +607,12 @@ Commonly used parameters and their short aliases:
 | Parameter | Type | Description |
 |---|---|---|
 | `-Force` | switch | Dispatch a single selection and exit (no menu loop) |
-| `-Selection` | string | Menu option when `-Force` (`0`, `A`, `B`, `1`) |
-| `-FirewallPorts` | int[] | Ports for the firewall options |
-| `-AdditionalPorts` | int[] | Extra ports for the firewall options (and the default for option 19) |
-| `-PreserveManagementPort` | switch | Keep WinRM reachable in the firewall/network options |
+| `-Selection` | string | Menu choice when `-Force` (`0`, `A`, `B`, `1`) |
+| `-FirewallPorts` | int[] | Ports passed to `Invoke-WindowsHardening` |
+| `-AdditionalPorts` | int[] | Extra ports passed to `Invoke-WindowsHardening` |
+| `-PreserveManagementPort` | switch | Keep WinRM reachable in `Invoke-WindowsHardening` |
 | `-SplunkIP` | string | Splunk server IP (else prompts) |
 | `-SaltPhrase` | string | Salt phrase for the Zulu options (else prompts) |
-
-### `Restore-WindowsState` parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| `-BackupPath` | string | Yes | Timestamped backup subfolder to restore |
 
 ### `Set-FirewallConfiguration` parameters
 
@@ -673,70 +626,6 @@ Commonly used parameters and their short aliases:
 
 > There is **no** `-Force` parameter on `Set-FirewallConfiguration`. Prompting is
 > suppressed by providing `-FirewallPorts`.
-
----
-
-## Backup and Restore
-
-> **Experimental** (`Dev/`). Registry hive `.reg` files cannot be re-imported on
-> a live system, so they are kept for offline recovery only.
-
-`Backup-WindowsState` and `Restore-WindowsState` capture and restore the state
-that hardening touches.
-
-### Backup path
-
-- Default: `C:\Windows\System32\wbem\.hb\` (dot-hidden, blends with the WMI
-  repository).
-- Override with `-BackupPath` on both functions.
-- Each backup creates a timestamped subfolder:
-  `<BackupPath>\<YYYY-MM-DD_HHmmss>\`.
-
-### What is captured
-
-1. Registry hives (`HKLM\SOFTWARE`, `HKLM\SYSTEM`, `HKU\.DEFAULT`) as `.reg`,
-   plus security-relevant values as JSON.
-2. Service startup types, accounts, and details.
-3. Firewall profiles, rules, and a native configuration export.
-4. Local users, groups, and memberships.
-5. Audit policy (`auditpol`).
-6. SMB server configuration.
-7. WDigest `UseLogonCredential` value.
-8. Execution policy.
-9. LSA settings.
-10. `checksums.txt` — SHA256 hash of every saved file.
-
-### Restore
-
-```powershell
-# Non-interactive (there is no interactive path for restore)
-$result = Restore-WindowsState -BackupPath "C:\Windows\System32\wbem\.hb\2026-08-26_120000"
-$result.Success            # $true on clean restore
-$result.RestoredCategories # categories restored (9 max)
-$result.Errors             # empty on success, else per-category messages
-$result.IsDomainController # $true when the target is a DC (never demoted)
-```
-
-> SHA256 checksum verification runs internally — before any restore (aborting on
-> mismatch) and after restore (re-export versus original, logged) — but is not
-> exposed as a return property.
-
-- Restore runs in reverse order of capture (registry last, overwriting the
-  WDigest/LSA values it restored earlier).
-- SHA256 checksums are verified **before** any mutation; a mismatch logs an
-  error and **aborts** — a corrupt backup is never applied.
-- After restore, re-exports key state and compares checksums to the original
-  backup. Restore is only declared successful when checksums match.
-- Domain controllers remain promoted — restore does **not** demote them.
-- Irreversible items (prior passwords, AD objects created by hardening) are
-  written to `MANUAL-RESET-REQUIRED.txt` rather than restored.
-
-```powershell
-# Typical full cycle
-$backup = Backup-WindowsState
-Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk
-Restore-WindowsState -BackupPath $backup.Path
-```
 
 ---
 
@@ -793,16 +682,6 @@ value.
 If you apply hardening over WinRM, always pass `-PreserveManagementPort` so
 Allow rules for WinRM (TCP 5985/5986) are kept. If you are already locked out,
 use console access and run `Set-FirewallConfiguration -PreserveManagementPort`.
-
-**`Restore-WindowsState` aborts with a checksum error.**
-The backup `checksums.txt` does not match the current backup files (corruption,
-partial copy, or edit). Do not force a restore; obtain an intact backup. The
-restore intentionally refuses to apply a corrupt backup.
-
-**Restore leaves `MANUAL-RESET-REQUIRED.txt` behind.**
-This is expected. It lists irreversible items (e.g. prior passwords, AD objects
-like `ccdcuser3`) that cannot be restored programmatically. Review and address
-them manually for full reset.
 
 **Changing the Administrator/domain password does not appear to work on a DC.**
 DC password resets go through the AD path (`Set-UserPassword`). Check what the

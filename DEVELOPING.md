@@ -34,7 +34,7 @@ CCDC-Win-Module/
     ├── WindowsHardening.psd1  Manifest: version, and the explicit FunctionsToExport list
     ├── WindowsHardening.psm1  Root module: shared state, dot-sources every .ps1, detects the OS
     ├── Data/                  ports.json, patchURLs.json, wordlist.txt (bundled; read at runtime)
-    ├── Dev/                   Experimental: Backup-WindowsState, Restore-WindowsState + helpers
+    ├── Dev/                   Development-only functions and installers
     └── Public/
         ├── Invoke-WindowsHardening.ps1   Top-level entry point: the full run
         ├── Invoke-HardeningMenu.ps1      Top-level entry point: pick steps from a menu
@@ -220,7 +220,7 @@ Who calls it:
 - **`Invoke-WindowsHardening` calls `Initialize-System -Force -LogPath $LogPath`**, so
   every full run gets its own log file and fresh counters.
 - **Menu option `A`** calls `Initialize-System -Force`.
-- **Menu option 19 and `Show-Users`** call it directly, because they need `ports.json`
+- **The folder browser and `Show-Users`** call it directly, because they need `ports.json`
   (or the log) before any step runs.
 
 Things to know:
@@ -244,7 +244,7 @@ Every function that changes the system wraps its body in `Invoke-HardeningOperat
 
 ```powershell
 # Simplified from Users/Protect-Mimikatz.ps1
-function Disable-WDigestCaching {
+function Protect-Mimikatz {
     [CmdletBinding()]
     param()
 
@@ -418,6 +418,7 @@ Server Core, where it is unavailable, unsupported, or cannot run.
 
 ---
 
+
 ## Output helpers
 
 **Rule: report what happened with `Write-Status`, and mark sections with `Write-Banner`.**
@@ -427,8 +428,7 @@ belongs only on screen, such as prompt help, menus and summary tables.
 **Never send secrets through `Write-Status` or `Write-Banner`:** both write to the log
 file. Zulu's `-GenerateOnly` prints generated passwords with `Write-Host` on purpose.
 
-`Enable-AdvancedAuditing` and the `Dev/` backup and restore functions still use
-`Write-Host` for status; convert them when you touch them.
+`Enable-AdvancedAuditing` still uses `Write-Host` for status; convert it when you touch it.
 
 ### `Write-Status` (`Messages/Write-Status.ps1`)
 
@@ -638,7 +638,7 @@ module afterwards to get rid of the fakes.
 
 **The real test** is a snapshot of a Windows VM: one DC and one member or standalone
 machine. Use `loader.ps1 -Ref <your-branch>` to pull your branch. Take the snapshot
-first. `Restore-WindowsState` is experimental and is **not** a substitute for one.
+first.
 
 ---
 
