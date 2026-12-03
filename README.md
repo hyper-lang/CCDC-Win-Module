@@ -134,7 +134,7 @@ There are two entry points:
 
 - **`Invoke-WindowsHardening`** runs the full sequence in order, including a WinRM choice
   before firewall configuration and an RDP choice after SMB hardening, then prints a summary.
-- **`Invoke-HardeningMenu`** lets you pick individual sections or steps.
+- **`Invoke-HardeningMenu`** offers four actions: harden everything, re-run setup, browse folders and run a function, or print the execution summary.
 
 ### Domain Hardening
 
@@ -373,9 +373,6 @@ drive, and turns on firewall logging (allowed + blocked). Always non-interactive
 
 ```powershell
 Enable-AdvancedAuditing
-
-# Or via the menu (option 15)
-Invoke-HardeningMenu -Force -Selection 15
 ```
 
 ### `Install-Splunk`
@@ -390,30 +387,13 @@ Install-Splunk -IP 10.0.0.5
 
 # Override the detected version (10, 2019, 2012R2, or "Windows Server 2019")
 Install-Splunk -IP 10.0.0.5 -Version 2019
-
-# Via the menu (option 16 prompts for the IP)
-Invoke-HardeningMenu -Force -Selection 16
 ```
 
 ### `Invoke-HardeningMenu`
 
-The interactive menu. The main screen lists the sections with their option
-numbers; a section letter opens that section's options:
-
-| Letter | Section | Options |
-|---|---|---|
-| — | Harden Everything (`Invoke-WindowsHardening`, new log file) | 1 |
-| `U` | Users & Credentials | 2 (run all), 5-10, 20 |
-| `N` | Network & Remote Access | 3 (run all), 11, 12, 19 |
-| `S` | Services | 4 (run all), 13, 14, 18 |
-| `L` | Logging | 15, 16 |
-| `P` | Patching | 17 |
-| — | Re-run setup / execution summary | A / 0 |
-
-Option numbers can be typed from any screen, several at once (`9,10,13` or
-`13-15`), and run in the order typed. `Q` goes back from a section and quits from
-the main screen. Requires an elevated session. With `-Force -Selection`, runs one
-option and returns.
+The menu has four options: `1` hardens everything, `A` re-runs setup, `B` browses
+folders and runs a function, and `0` prints the execution summary. Requires an
+elevated session. With `-Force -Selection`, one of these four actions runs and returns.
 
 ```powershell
 # Interactive
@@ -423,7 +403,7 @@ Invoke-HardeningMenu
 Invoke-HardeningMenu -PreserveManagementPort
 
 # Non-interactive: run a specific option and exit
-Invoke-HardeningMenu -Force -Selection 11       # Configure Firewall
+Invoke-HardeningMenu -Force -Selection 1        # Harden everything
 Invoke-HardeningMenu -Force -Selection A        # Re-run setup
 ```
 
@@ -668,7 +648,7 @@ Commonly used parameters and their short aliases:
 | Parameter | Type | Description |
 |---|---|---|
 | `-Force` | switch | Dispatch a single selection and exit (no menu loop) |
-| `-Selection` | string | Menu option when `-Force` (`0`, `A`, `1`–`19`) |
+| `-Selection` | string | Menu option when `-Force` (`0`, `A`, `B`, `1`) |
 | `-FirewallPorts` | int[] | Ports for the firewall options |
 | `-AdditionalPorts` | int[] | Extra ports for the firewall options (and the default for option 19) |
 | `-PreserveManagementPort` | switch | Keep WinRM reachable in the firewall/network options |

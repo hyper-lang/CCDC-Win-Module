@@ -391,37 +391,30 @@ Anything new that prompts needs a parameter that bypasses it.
 
 ## The menu
 
-`Invoke-HardeningMenu` is data-driven:
-
-- **`$menuOptions`** lists every option: `Key`, `Label`, and `Section`, the letter of the
-  sub-menu it appears in (`U`, `N`, `S`, `L`, `P`). Options without a section (1, A, 0) are on
-  the main screen. Within a section, options appear in list order, so each section's
-  "run all" orchestrator comes first. Keys never change (19 is in the Network section),
-  so typed numbers, `-Selection` and the README stay valid.
-- **`$menuSections`** maps each letter to its section name, in main-screen order. The
-  main screen shows each section with its option numbers, e.g.
-  `U) Users & Credentials (2, 5-10)`.
-- **`Get-ScreenOptions [-Section <letter>]`** builds the `Read-Choice` options for a
-  screen. It lists that screen's options and passes every other option as `Hidden`, so
-  any option number, or a range like `13-15`, works from any screen.
-- **`Invoke-MenuAction`** is a `switch` on the key; each case calls one function.
-  Before the switch, it prints a header built from the option's `$menuOptions` label
-  (`=== Menu 11: Configure Firewall ===`) and writes it to the log, so the log records
-  which options ran. Don't add headers inside the cases.
-- The loop uses `Read-Choice -Multiple`, so `9,10,13` or `13-15` run several options in
-  the order typed. A section letter opens that sub-menu, where Q goes back; `u,14`
-  opens Users, then runs 14 after whatever was picked there.
-- `-Force -Selection <key>` runs exactly one option and returns, for scripting.
+`Invoke-HardeningMenu` presents four options in `$menuOptions`: `1` (harden everything),
+`A` (re-run setup), `B` (browse folders and run a function), and `0` (print the execution
+summary). `Invoke-MenuAction` switches on those four keys plus `Default`. Before the switch,
+it prints a header from the selected `$menuOptions` label and writes it to the log; don't add
+headers inside the cases. The loop uses `Read-Choice -Multiple` for interactive selection.
+`-Force -Selection <key>` runs one of the four actions and returns, for scripting.
 - Menu parameters (`-FirewallPorts`, `-SaltPhrase`, ...) are passed down to the options
   that take them.
 
 Menu errors are reported as `Menu option <key> failed: <message>`, on screen and in
 the log.
 
-To add an option, add an entry to `$menuOptions` (with its `Section`) and a case to
-`Invoke-MenuAction`. Then update the option range in the help text ("5-20") and in the
-README's `Invoke-HardeningMenu` section. To add a section, add its letter to
-`$menuSections`; it must not clash with an option key (`A`) or `Q`.
+To add an option, add an entry to `$menuOptions` and a case to `Invoke-MenuAction`, then
+update the help text and the README's `Invoke-HardeningMenu` section.
+
+## Installer guidance
+
+Prefer winget when it is available and reliable. Edge can use `Microsoft.Edge` on Windows
+10 version 1809 or later, Windows 11, and Windows Server 2025 Desktop Experience. Always
+provide a manual-download fallback with a direct MSI or ZIP URL; use `-InstallerPath` or
+`-InstallerUrl` overrides where the installer function supports them. This fallback covers
+machines where winget is absent, offline, or fails. Keep manual downloads for HardeningKitty,
+Fibratus, and NXLog. Do not require winget on Windows Server 2016, 2019, or 2022, or on
+Server Core, where it is unavailable, unsupported, or cannot run.
 
 ---
 
