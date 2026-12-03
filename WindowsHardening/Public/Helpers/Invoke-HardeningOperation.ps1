@@ -28,7 +28,8 @@ function Invoke-HardeningOperation {
         $State = Resolve-HardeningState -State $State
     }
     Initialize-System -State $State
-    $stepLabel = $StepLabel
+    $stepLabel = if ($StepLabel) { $StepLabel } else { $State.NextStepLabel }
+    $State.NextStepLabel = $null
 
     Update-HardeningCounter -State $State -Counter Total
     $operationStartedAt = [datetime]::UtcNow

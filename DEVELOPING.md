@@ -1,4 +1,4 @@
-# Developing WindowsHardening
+﻿# Developing WindowsHardening
 
 This guide is for people changing the module. It covers how the code is laid out, how
 the module loads and initializes, how hardening steps and orchestrators fit together,
@@ -177,12 +177,8 @@ which is what `-OSCompatibility` matches against), `Edition`, `IsServer`, `IsSer
 cached object). Don't call `Test-IsDomainController` directly; it's the raw probe
 that detection uses.
 
-`Get-HardeningContext` returns a snapshot (a shallow copy) of the run's context.
-It's handy for debugging from a session: `Get-HardeningContext | Format-List`.
-Pass `-State` to inspect a specific run's context.
-
-One holdout: `Invoke-DomainHardening` still sets the module-scoped
-`$script:NextStepLabel` for its step labels instead of `$State.NextStepLabel`.
+Inspect a specific run directly through `$State.Context`; step labels are stored
+on `$State.NextStepLabel` and consumed by the next operation in that run.
 
 ### Run state and concurrency prep
 
@@ -265,7 +261,7 @@ function Protect-Mimikatz {
 
 What it does, in order:
 
-1. Takes `$script:NextStepLabel` (if an orchestrator set one) and clears it.
+1. Takes `$State.NextStepLabel` (if an orchestrator set one) and clears it.
 2. Calls `Initialize-System`, which does nothing after the first time.
 3. Increments `OperationResults.Total`.
 4. If `-OSCompatibility` is given and `OS.OSFamily` isn't in the list, it logs a skip,
@@ -338,7 +334,7 @@ They all follow one pattern:
 Write-Banner "Service Hardening"                      # Box banner: screen + log section marker
 
 if (-not $SkipEternalBlueMitigation) {
-    $script:NextStepLabel = 'Services 1/2'            # consumed by the next Invoke-HardeningOperation
+    $State.NextStepLabel = 'Services 1/2'            # consumed by the next Invoke-HardeningOperation
     Mitigate-EternalBlue
 } else {
     Write-Host ""
@@ -352,7 +348,7 @@ Write-Status -Tag Services "Done." -LogMessage "Invoke-ServiceHardening complete
 ```
 
 - Each step gets a `-Skip<Step>` switch, so callers can leave one out.
-- **`$script:NextStepLabel` is one-shot.** It is read and cleared by the next
+- **`$State.NextStepLabel` is one-shot.** It is read and cleared by the next
   `Invoke-HardeningOperation`, so set it right before the call. If the called function
   can return *before* reaching `Invoke-HardeningOperation` (for example by validating
   parameters first and throwing), the label stays set and ends up on whatever operation
@@ -626,14 +622,15 @@ system cmdlets with fake versions, so the logic can run on any machine:
 
 ```powershell
 & (Get-Module WindowsHardening) {
-    function Invoke-HardeningOperation { param($OperationName, $ScriptBlock) & $ScriptBlock }
+    $State = New-HardeningRunState
+    $State.Context.OS = [pscustomobject]@{ IsDomainController = $true }
+    $State.Context.LogPath = $env:TEMP
+    function Invoke-HardeningOperation { param($OperationName, $ScriptBlock, $State) & $ScriptBlock }
     function Set-NetFirewallProfile {}; function Get-NetFirewallRule {}; function Disable-NetFirewallRule {}
     function netsh {}                                                  # native commands can be faked too
     function Set-FirewallAllowRule { param($Port, $Protocol) Write-Host "would allow $Protocol $Port" }
     function Read-Host { param($p) '1433 8080' }                       # scripted input
-    $script:HardeningContext.OS = [pscustomobject]@{ IsDomainController = $true }
-    $script:HardeningContext.LogPath = $env:TEMP
-    Set-FirewallConfiguration -NonInteractive -Prompt
+    Set-FirewallConfiguration -NonInteractive -Prompt -State $State
 }
 ```
 
@@ -658,7 +655,7 @@ first.
 4. Add `"<Name>"` to `$script:TrackedOperations` in `Messages/Log.ps1`.
 5. Add the function to `FunctionsToExport` in `WindowsHardening.psd1`.
 6. If it belongs in the full run, call it from the section orchestrator: set
-   `$script:NextStepLabel`, add a `-Skip<Step>` switch, and renumber the step labels
+   `$State.NextStepLabel`, add a `-Skip<Step>` switch, and renumber the step labels
    (`1/3`, `2/3`, ...).
 7. If it belongs in the menu, add a `$menuOptions` entry and an `Invoke-MenuAction` case.
 8. Update the README: the function section, the parameter table, and the menu range if

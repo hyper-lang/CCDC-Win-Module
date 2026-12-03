@@ -1,4 +1,4 @@
-function Invoke-DomainHardening {
+﻿function Invoke-DomainHardening {
     <#
     .SYNOPSIS
         Hardens a domain controller and links the competition GPOs for the domain.
@@ -136,9 +136,9 @@ function Invoke-DomainHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 1/15'
+        $State.NextStepLabel = 'Domain 1/15'
         Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State
-        $script:NextStepLabel = 'Domain 2/15'
+        $State.NextStepLabel = 'Domain 2/15'
         Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State
     }
 
@@ -155,7 +155,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Warning "Draft GPO source unavailable; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
     }
 
-    $script:NextStepLabel = 'Domain 3/15'
+    $State.NextStepLabel = 'Domain 3/15'
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
@@ -286,22 +286,22 @@ function Invoke-DomainHardening {
 
     if ($gpoReady) {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
-    $script:NextStepLabel = 'Domain 4/15'
+    $State.NextStepLabel = 'Domain 4/15'
     Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 5/15'
+    $State.NextStepLabel = 'Domain 5/15'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 6/15'
+    $State.NextStepLabel = 'Domain 6/15'
     Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State
 
-    $script:NextStepLabel = 'Domain 7/15'
+    $State.NextStepLabel = 'Domain 7/15'
     Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 8/15'
+    $State.NextStepLabel = 'Domain 8/15'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 9/15'
+    $State.NextStepLabel = 'Domain 9/15'
     Link-DomainAuditGpo -BackupRoot $backupRoot -State $State
 
     foreach ($definition in $roleDefinitions) {
@@ -309,7 +309,7 @@ function Invoke-DomainHardening {
         $servers = @($selectedCoreRoleServers[$roleKey])
 
         if ($servers.Count -gt 0) {
-            $script:NextStepLabel = $definition.Step
+            $State.NextStepLabel = $definition.Step
             if ($roleKey -in @('Web', 'Mail')) {
                 Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
             } else {
@@ -328,14 +328,14 @@ function Invoke-DomainHardening {
             Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
             continue
         }
-        $script:NextStepLabel = $definition.Step
+        $State.NextStepLabel = $definition.Step
         if ($roleKey -eq 'LinuxSSH') {
             Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
         }
         Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
     }
 
-    $script:NextStepLabel = 'Domain 11/15'
+    $State.NextStepLabel = 'Domain 11/15'
     foreach ($portRule in $FirewallPortRulesToAdd) {
         Add-DomainFirewallPortRule @portRule -State $State
     }
@@ -346,7 +346,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'No additional domain firewall port rules requested' -State $State
     }
 
-    $script:NextStepLabel = 'Domain 12/15'
+    $State.NextStepLabel = 'Domain 12/15'
     if (-not $SkipSplunk -and -not $SplunkIP) {
         $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State
     }
@@ -359,7 +359,7 @@ function Invoke-DomainHardening {
     }
 
     Write-Banner 'Refresh Group Policy' -Style Inline -Log -State $State
-    $script:NextStepLabel = 'Domain 13/15'
+    $State.NextStepLabel = 'Domain 13/15'
     Invoke-HardeningOperation -State $State -OperationName 'Refresh Group Policy' -ScriptBlock {
         try {
             Invoke-CcdcGpUpdate
@@ -378,14 +378,14 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Splunk installation skipped (-SkipSplunk)' -State $State
     } else {
         if (-not $SplunkIP) { $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State }
-        $script:NextStepLabel = 'Domain 14/15'
+        $State.NextStepLabel = 'Domain 14/15'
         Install-Splunk -IP $SplunkIP -State $State
     }
 
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 15/15'
+        $State.NextStepLabel = 'Domain 15/15'
         Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State
     }
 

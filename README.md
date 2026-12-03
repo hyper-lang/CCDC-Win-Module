@@ -1,4 +1,4 @@
-# WindowsHardening
+﻿# WindowsHardening
 
 The BYU CCDC Windows hardening module. It provides OS detection, user/password
 management, firewall configuration, service hardening, and SMB/WDigest
@@ -76,27 +76,27 @@ Get-Command -Module WindowsHardening | Sort-Object Name
 
 ## Module Layout
 
-Every function is exported. Files are grouped by purpose:
+The manifest's `FunctionsToExport` defines the public API. The layout below is representative; some exported functions are grouped here by area rather than listed individually:
 
 ```
 WindowsHardening/
 ├── WindowsHardening.psd1 / .psm1
 ├── Public/
 │   ├── Invoke-WindowsHardening.ps1, Invoke-HardeningMenu.ps1
-│   ├── GPO/         Domain GPO import/link operations and role firewall policies
+│   ├── GPO/         Domain GPO import/link operations and role firewall policies (including Backup-DomainGpos, Link-DomainFirewallGpo, Add-DomainFirewallPortRule, and related commands)
 │   ├── Users/       Invoke-UserHardening, Set-AdministratorPassword, Create-CCDCUsers,
 │   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers,
 │   │                Remove-RDPUsers, Add-RDPUsers, Protect-Mimikatz
 │   ├── Network/     Invoke-NetworkHardening, Set-FirewallConfiguration, Add-FirewallPort,
 │   │                Get-FirewallPortOptions, Remove-RemoteManagement
 │   ├── Services/    Invoke-ServiceHardening, Mitigate-EternalBlue, Disable-UnusedNetworkProtocols,
-│   │                Set-RestrictedExecutionPolicy
+│   │                Enable-Defender, Set-RestrictedExecutionPolicy
 │   ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing
 │   ├── Patching/    Install-EternalBluePatch
-│   ├── Messages/    Write-Status, Show-OperationSummary, Start-HardeningLog, Write-Banner,
+│   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
 │   │                Read-Choice, Read-YesNo, Read-HostAddress, Read-SecretInput
-│   ├── Helpers/     One file per function, named after it: Initialize-System,
-│   │                Initialize-Context, Get-HardeningContext, Test-Prerequisites,
+│   ├── Helpers/     Internal and exported helpers, including Initialize-System,
+│   │                Initialize-Context, Test-Prerequisites,
 │   │                Test-IsAdministrator, Test-IsDomainController, Test-HostAddress,
 │   │                Get-OperatingSystemInfo, Invoke-HardeningOperation, ConvertTo-PortList,
 │   │                Set-RegistryValue, Get-FileFromUrl, Show-Users, New-Password,
@@ -121,7 +121,7 @@ cached result through its `-State` parameter. The rest of setup
 (`Initialize-System`: log file, data-file check) runs once per run, the first
 time a hardening step runs, so functions can be called on their own; run
 `Initialize-System -Force` to start over with a new log file.
-`Get-HardeningContext` shows what the module detected.
+Pass a shared `$State` to related calls to share per-run context and results.
 
 ---
 
@@ -318,16 +318,15 @@ adapters. No prompts.
 Disable-UnusedNetworkProtocols
 ```
 
-### `Get-HardeningContext`
+### Run state
 
-Returns what the module currently knows about the machine: DC status, OS, log
-path, salt phrase, and so on. Populated by `Initialize-System`, which runs
-automatically on the first hardening step. It returns a snapshot of the current
-run's `$State.Context`; pass `-State` to inspect a specific run.
+Standalone calls create a fresh run state by default. To share initialization and
+results across calls, construct one state and pass it to each function:
 
 ```powershell
-Initialize-System
-Get-HardeningContext
+$State = & (Get-Module WindowsHardening) { New-HardeningRunState }
+Initialize-System -State $State
+Get-OperatingSystemInfo -State $State
 ```
 
 ### `Install-EternalBluePatch`
@@ -593,9 +592,11 @@ Commonly used parameters and their short aliases:
 
 ### `Invoke-WindowsHardening` parameters
 
+The tables include user-facing parameters; internal plumbing parameters are omitted.
+
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `-SkipPasswordChange` / `-sp` | switch | `$false` | Skip Zulu account creation and password rotation |
+| `-SkipPasswordChange` / `-sp` | switch | `$false` | Skip Zulu operations, Administrator password change, and CCDC account creation |
 | `-SkipRDP` / `-srdp` | switch | `$false` | Keep RDP enabled and skip the RDP group reset, without asking |
 | `-DisableRDP` / `-drdp` | switch | `$false` | Disable RDP and reset the RDP group, without asking. With neither RDP switch, the run asks whether RDP is needed after SMB hardening |
 | `-SkipWinRM` / `-swrm` | switch | `$false` | Keep WinRM enabled and allow TCP 5985/5986, without asking |
@@ -633,6 +634,8 @@ Commonly used parameters and their short aliases:
 | `-PolicyUrl` | string | — | Absolute HTTP/HTTPS URL for a WDAC policy or AppLocker XML (use only one of `-PolicyPath` / `-PolicyUrl`) |
 
 ### `Invoke-HardeningMenu` parameters
+
+The tables include user-facing parameters; internal plumbing parameters are omitted.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -715,7 +718,7 @@ use console access and run `Set-FirewallConfiguration -PreserveManagementPort`.
 
 **Changing the Administrator/domain password does not appear to work on a DC.**
 DC password resets go through the AD path (`Set-UserPassword`). Check what the
-module detected with `(Get-HardeningContext).OS.IsDomainController`. Detection
+module detected with `(Get-OperatingSystemInfo).IsDomainController`. Detection
 checks for the NTDS service, so a domain-joined member server is treated as a
 local machine by design.
 
