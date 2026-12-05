@@ -32,11 +32,10 @@ protection for both Active Directory domain controllers and local
 Run in an elevated Windows PowerShell 5.1 session:
 
 ```powershell
-irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1 | iex
+irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
 ```
 
-`loader.ps1` downloads `windows/WindowsHardening.zip` from the public resources
-repository, validates the module manifest, installs only the `WindowsHardening`
+`loader.ps1` downloads `WindowsHardening.zip` from this repository, validates the module manifest, installs only the `WindowsHardening`
 module under `%ProgramFiles%\WindowsPowerShell\Modules`, allows unsigned scripts
 for the current session only (`-Scope Process`), and imports the module. It does
 not use the GitHub API.
@@ -44,13 +43,13 @@ not use the GitHub API.
 To load a different published module archive, pass its direct ZIP URL:
 
 ```powershell
-$loader = [scriptblock]::Create((irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1))
-& $loader -ModuleZipUri 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/WindowsHardening.zip'
+$loader = [scriptblock]::Create((irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1))
+& $loader -ModuleZipUri 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/WindowsHardening.zip'
 ```
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-ModuleZipUri` | Public resources `windows/WindowsHardening.zip` | Direct URL to the module package |
+| `-ModuleZipUri` | This repository `WindowsHardening.zip` | Direct URL to the module package |
 | `-Destination` | `%ProgramFiles%\WindowsPowerShell\Modules` | Parent folder where only `WindowsHardening` is replaced |
 
 > **Competitions:** CCDC requires team-written tools to be frozen at the version

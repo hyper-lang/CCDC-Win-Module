@@ -27,7 +27,7 @@ the module, see [README.md](README.md).
 
 ```
 CCDC-Win-Module/
-├── loader.ps1                 One-liner bootstrap: download this repo's zip, import the module
+├── loader.ps1                 One-liner bootstrap: install the module from this repo's zip, import it
 ├── README.md                  User documentation
 ├── DEVELOPING.md              This file
 └── WindowsHardening/
@@ -70,28 +70,36 @@ A file may hold more than one function when they belong together. For example,
 
 ### From the web: `loader.ps1`
 
-`irm .../loader.ps1 | iex` does the following:
+Run in an elevated Windows PowerShell 5.1 session (it installs for all users):
 
-1. Enables TLS 1.2, since Windows PowerShell 5.1 defaults to protocols GitHub rejects,
+```powershell
+irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
+```
+
+The loader does the following:
+
+1. Requires an elevated session, and stops with an error if it isn't one.
+2. Enables TLS 1.2, since Windows PowerShell 5.1 defaults to protocols GitHub rejects,
    and turns off the progress bar, which slows 5.1 downloads badly.
-2. Sets the execution policy to `Bypass` for the Process scope only. The module is unsigned.
-3. Downloads `https://github.com/<Repo>/archive/<Ref>.zip`, the archive of this
-   repository, which is small. `-Repo` defaults to `hyper-lang/CCDC-Win-Module`.
-4. Extracts it to a temporary folder. The archive holds one top folder named after the
-   repo and ref (e.g. `CCDC-Win-Module-main`). It moves only `-Path` (default
-   `WindowsHardening`) to `%TEMP%\CCDC-Win-Module`, which is replaced on every run, and
-   deletes the rest. On Windows, it runs `Unblock-File` on the module's files.
-5. Imports `WindowsHardening.psd1` with `-Global`.
+3. Sets the execution policy to `Bypass` for the Process scope only. The module is unsigned.
+4. Downloads the prebuilt module ZIP,
+   `https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/WindowsHardening.zip`.
+   `-ModuleZipUri` overrides this direct ZIP URL.
+5. Checks that the ZIP is not empty, extracts it to a temporary work folder, requires
+   `WindowsHardening/WindowsHardening.psd1` at the archive root, and validates the
+   manifest with `Test-ModuleManifest`.
+6. Installs only the `WindowsHardening` module under `-Destination` (default
+   `%ProgramFiles%\WindowsPowerShell\Modules`). The previously installed module is kept
+   during replacement and restored if moving or importing the new module fails.
+7. On Windows, runs `Unblock-File` on the installed module files, then imports
+   `WindowsHardening.psd1` with `-Force -Global`.
 
-Nothing is installed, and no GitHub API is involved, so there is no rate limit. `-Ref`
-selects a branch, tag or commit, which makes it easy to test a branch on a VM, and to
-pin the tag declared for a competition.
+No GitHub API is involved, so there is no rate limit.
 
-**Submodules:** other repositories (e.g. `BYU-CCDC/public-ccdc-resources`) include this
-repository as a git submodule. GitHub leaves submodules out of archive downloads and raw
-file links, so the loader always downloads from this repository. That's why the same
-`loader.ps1` works however it was reached. Updating the submodule pointer in the other
-repository is only for people browsing or cloning it; the loader doesn't depend on it.
+`WindowsHardening.zip` is committed at the repository root and is rebuilt and
+recommitted by hand whenever the module changes. This repository and
+`BYU-CCDC/public-ccdc-resources` are maintained separately, and each repository's
+`loader.ps1` loads the module ZIP from its own repository.
 
 ### `Import-Module`: `WindowsHardening.psm1`
 
@@ -642,8 +650,9 @@ running in the module, because PowerShell prefers functions over cmdlets. Re-imp
 module afterwards to get rid of the fakes.
 
 **The real test** is a snapshot of a Windows VM: one DC and one member or standalone
-machine. Use `loader.ps1 -Ref <your-branch>` to pull your branch. Take the snapshot
-first.
+machine. Take the snapshot first. The loader has no branch option; to test a build, pass
+`-ModuleZipUri` a directly downloadable module ZIP with `WindowsHardening/` at its root,
+or copy the `WindowsHardening` folder onto the VM and import it from there.
 
 ---
 

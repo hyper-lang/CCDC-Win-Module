@@ -1,22 +1,22 @@
 <#
 .SYNOPSIS
-    Downloads and imports the WindowsHardening module ZIP from public-ccdc-resources.
+    Downloads and imports the WindowsHardening module ZIP from the hyper-lang/CCDC-Win-Module repository.
 .DESCRIPTION
-    Downloads windows/WindowsHardening.zip, validates the archive contains the
+    Downloads WindowsHardening.zip from this repository, validates the archive contains the
     WindowsHardening module, and replaces only that module under -Destination.
     Requires an elevated Windows PowerShell 5.1 session. Unsigned scripts are
     allowed for this session only (Process scope).
 .PARAMETER ModuleZipUri
-    Direct URL to the module ZIP. Defaults to the public resource package.
+    Direct URL to the module ZIP. Defaults to WindowsHardening.zip in this repository.
 .PARAMETER Destination
     Parent folder for the WindowsHardening module. Default is the all-users
     Windows PowerShell module directory under Program Files.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/loader.ps1 | iex
+    irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
 #>
 [CmdletBinding()]
 param(
-    [string]$ModuleZipUri = 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/WindowsHardening.zip',
+    [string]$ModuleZipUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/WindowsHardening.zip',
     [string]$Destination = (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
 )
 
