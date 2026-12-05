@@ -1,0 +1,26 @@
+# LGPO is licensed for operator acquisition and must not be bundled here.
+LGPO.exe
+LGPO*.zip
+LGPO-*.exe
+LGPO-extract-*/
+
+# Recovery output can contain sensitive machine policy and account data.
+LocalGpoBackups/
+**/LocalGpoBackups/
+recovery/
+Recovery/
+**/LGPO/
+**/RegistryPolicy/
+**/Inventories/
+**/run-manifest.json
+**/run-manifest.json.*.tmp
+**/run-manifest.json.*.previous
+**/security-policy.inf
+**/audit-policy.csv
+**/firewall.wfw
+
+# Zulu logs and generated account lists can contain sensitive operational data.
+zulu.log
+**/zulu.log
+users_zulu.csv
+**/users_zulu.csv

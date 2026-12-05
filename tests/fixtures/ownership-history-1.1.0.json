@@ -1,0 +1,34 @@
+{
+  "SchemaVersion": "1.1.0",
+  "ScopeIdentity": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+  "CapturedAtUtc": "2026-12-01T10:20:30.1234567Z",
+  "Status": "Complete",
+  "Runs": [
+    {
+      "SourceRunRelativePath": "run-a",
+      "SourceRunId": "run-a",
+      "SourceManifestRelativePath": "run-a/run-manifest.json",
+      "SourceManifestSHA256": "CDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD",
+      "SourceSessionId": "11111111-2222-3333-4444-555555555555",
+      "SourceManifestSchemaVersion": "1.6.0",
+      "SourceOwnershipStatus": "Closed",
+      "SourceScopeBinding": "RecordedScope"
+    }
+  ],
+  "Effects": [
+    {
+      "SourceRunId": "run-a",
+      "MutationId": "m-1",
+      "IntentSequence": 2,
+      "TerminalSequence": 3,
+      "EntryId": "e-1",
+      "ResourceIdentity": "Registry:HKLM:X",
+      "ForwardEvent": "MutationCompleted",
+      "IntentSHA256": "EFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF",
+      "TerminalSHA256": "0101010101010101010101010101010101010101010101010101010101010101",
+      "Note": "quote ' <tag> & unicode-free"
+    }
+  ],
+  "Diagnostics": [],
+  "SHA256": "0DAAF67D981D6B4153B6147914BAD2908B3224D9494CA891069C2BFCEAB212A8"
+}
