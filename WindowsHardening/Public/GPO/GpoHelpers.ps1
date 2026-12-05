@@ -8,8 +8,8 @@ if ($PSScriptRoot) {
 }
 
 $script:CcdcGpoDraftUri = ''
-$script:CcdcCoreGpoArchiveUri = 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/GPO-Core.zip'
-$script:CcdcAdditionalGpoArchiveUri = 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/GPO-Additional.zip'
+$script:CcdcCoreGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Core.zip'
+$script:CcdcAdditionalGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Additional.zip'
 
 $script:CcdcGpoDraftAliases = @{
     'DC Allow AD' = 'CCDC v1 Domain Controller Baseline'
