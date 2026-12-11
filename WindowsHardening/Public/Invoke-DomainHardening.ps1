@@ -19,6 +19,10 @@ function Invoke-DomainHardening {
         replication rules plus DC-only directory-service settings. The domain-wide links are enforced so
         OU-linked GPOs and Block Inheritance cannot override them.
         WinRM is left running by this sequence.
+
+        Microsoft Defender Attack Surface Reduction (ASR) rules are applied by default:
+        the GPO phase links the ASR GPO right after the Defender Baseline GPO. Use
+        -SkipAsr to leave ASR out.
     .PARAMETER SkipPasswordChange
         Skip the Administrator password change, Zulu rotation, and CCDC account creation.
     .PARAMETER SkipAdminUserRemoval
@@ -97,6 +101,18 @@ function Invoke-DomainHardening {
         SHA-256 hash of the approved Sysmon configuration.
     .PARAMETER AuditSysmonManageExisting
         Approves replacing configuration only on pre-existing Sysmon installations.
+    .PARAMETER SkipAsr
+        Skip linking the Attack Surface Reduction GPO. ASR is applied by default; this
+        does not remove an existing ASR GPO link.
+    .PARAMETER AsrBackupPath
+        Folder holding the ASR GPO backups. Defaults to the bundled
+        WindowsHardening\Data\GpoBackups\DomainAsr folder.
+    .PARAMETER AsrExclusionPath
+        Narrow file or folder paths to exclude from ASR rules (default: none). Applied to the main ASR
+        GPO only, via 'Exclude files and paths from Attack Surface Reduction Rules'. Every exclusion
+        applies to ALL ASR rules and a folder also covers its subfolders. Broad paths (drive roots,
+        wildcard segments, UNC share roots, %windir%, C:\Windows, C:\Program Files, C:\Users, etc.)
+        are rejected and the ASR step fails without writing.
     .PARAMETER LogPath
         Path for log files. Default: C:\Windows\Logs\Hardening.
     .EXAMPLE
@@ -124,6 +140,9 @@ function Invoke-DomainHardening {
         [string]$SplunkIP,
         [switch]$SkipSplunk,
         [switch]$SkipSplunkOutbound,
+        [switch]$SkipAsr,
+        [string]$AsrBackupPath,
+        [string[]]$AsrExclusionPath = @(),
         [hashtable[]]$FirewallPortRulesToAdd = @(),
         [string[]]$FirewallPortRulesToRemove = @(),
         [string]$LogPath,
@@ -171,11 +190,22 @@ function Invoke-DomainHardening {
     # Run password operations before downloading the draft GPO package or
     # explicitly importing the GroupPolicy/ActiveDirectory modules for GPO setup.
     $gpoReady = $false
+    $asrSiteEvidenceOk = $true
     try {
         $backupRoot = Initialize-CcdcGpoDraftEnvironment -DraftUri $GpoDraftUri -DraftPath $GpoDraftPath -CachePath $GpoCachePath
         $script:CcdcGpoActiveBackupRoot = $backupRoot
         $domainGpoBackup = Backup-DomainGpos -Path $GpoBackupPath -State $State
         Write-Status "Pre-hardening domain GPO backup: $domainGpoBackup" -State $State
+        # Backup-DomainGpos records no site links. Capture them (AsrSiteLinks.json in the same folder) so
+        # Undo-DomainAsrGpo can restore ASR site links; without that evidence the ASR step is not run.
+        if (-not $SkipAsr) {
+            try {
+                $null = Backup-CcdcAsrSiteLinks -BackupPath $domainGpoBackup -State $State
+            } catch {
+                $asrSiteEvidenceOk = $false
+                Write-Status -Level Warning "ASR site-link capture failed: $($_.Exception.Message)" -State $State
+            }
+        }
         $gpoReady = $true
     } catch {
         Write-Status -Level Warning "GPO preparation failed; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
@@ -370,6 +400,16 @@ function Invoke-DomainHardening {
 
     $script:NextStepLabel = 'Domain 9/16'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
+
+    # ASR shares step 9 with the Good GPO (both Defender/endpoint policy) so the 'Domain N/16' labels are not
+    # renumbered. Advanced auditing (above) replaced the legacy Link-DomainAuditGpo step.
+    if ($SkipAsr) {
+        Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
+    } elseif (-not $asrSiteEvidenceOk) {
+        Write-Status -Level Warning 'ASR GPO NOT applied: the pre-hardening site-link capture failed, so site links could not be rolled back. Fix the cause and rerun, or use -SkipAsr.' -State $State
+    } else {
+        Link-DomainAsrGpo -AsrBackupPath $AsrBackupPath -State $State -StepLabel 'Domain 9/16' -ExclusionPath $AsrExclusionPath
+    }
 
     foreach ($definition in $roleDefinitions) {
         $roleKey = $definition.Role

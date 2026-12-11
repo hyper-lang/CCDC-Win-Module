@@ -679,6 +679,43 @@ Functions defined inside `& (Get-Module ...) { }` override the real cmdlets for 
 running in the module, because PowerShell prefers functions over cmdlets. Re-import the
 module afterwards to get rid of the fakes.
 
+**ASR regression runner.** One command runs every ASR check, each in its own child
+process, and exits non-zero if any fail:
+
+```powershell
+pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1
+pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1 -CompareTree /home/Public/domain-audit-gpo
+```
+
+It runs the parse check, the manifest export check (including the four ASR commands),
+`Test-AsrGpoSpec`, `Test-AsrGpoBackups` (`-BackupPath` and `-SelfTest`), every other
+`Tools/AsrGpo/Test-*.ps1` (found by glob, so new tests are included), and a cross-check
+that the bundled backup, the spec and the GUID list in `ralph/requirements.md` agree.
+A last read-only scan reports (never fails on) other GPO backups or spec files, in this
+repo or in `-CompareTree`, that set ASR rule values different from the spec. The compare
+tree is only read. `-TimeoutSeconds` (default 900) is per check. The children use the
+same executable as the caller (`$PSHOME`: `pwsh` on Linux, otherwise `pwsh.exe`, else
+`powershell.exe`), so a run launched from Windows PowerShell 5.1 runs its checks under
+5.1 too. **Static compatibility check:** `Test-AsrPs51Compat.ps1` scans the ASR files
+for PS7-only syntax and parameters, .NET methods, BOM-less non-ASCII bytes, and
+includes built-in positive and negative examples. This offline check is separate from
+runtime validation. **Runtime result:** on 2026-12-09, the full runner passed all 13
+checks under Windows PowerShell 5.1.14393.693 (Desktop) on the Windows Server 2016 DC
+`dc2016` (build 14393); see [ralph/ASR-LAB-VALIDATION.md](ralph/ASR-LAB-VALIDATION.md).
+
+The four exported ASR commands and supported public parameters are:
+
+| Command | Parameters |
+|---|---|
+| `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel`, `-ExclusionPath` |
+| `Undo-DomainAsrGpo` | `-BackupPath`, `-State`, common `-WhatIf`/`-Confirm` |
+| `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
+| `Get-DomainAsrAuditEvent` | `-ComputerName`, `-Since`, `-Summary`, `-State` |
+
+`Invoke-DomainHardening` applies ASR by default after the Defender Baseline at `Domain 8/15`. Use `-SkipAsr`, `-AsrBackupPath`, and `-AsrExclusionPath` as documented in README and GPO-CATALOG. Failed site-link capture is a visible warning and skips ASR so a later rollback will not lack site evidence. The bundled exports are Windows `Backup-GPO` backups authored by `Tools/AsrGpo/New-AsrGpoBackups.ps1` from `AsrGpoSpec.psd1`; their backup-instance IDs are `{195103AF-D709-4DE3-94B2-313F891BC10F}` (`CCDC v1 ASR Rules`) and `{2B73D603-150C-4350-93E3-F00870FFB0AC}` (`CCDC v1 ASR Exchange Webshell`). Their source `GPOGuid` values are `{D9667BD1-5D2F-45C6-A078-07F21AEC414B}` and `{536D4F57-02F4-4380-AD42-D7EC85639F4E}`, respectively. Imported live GPO identities require separate inspection. Maintenance is: on a lab DC run `New-AsrGpoBackups.ps1 -OutputPath <folder>`, then `Test-AsrGpoBackups.ps1 -BackupPath <folder> -ImportTest`; review the generated backup and replace the bundled folder only after validation. No archive/ZIP rebuild is part of this workflow.
+
+The recorded Windows PowerShell 5.1.14393.693 run above is a historical lab result. The current working-tree validation is performed separately on Linux with `/home/muse/bin/pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1`; this does not retroactively validate current edits under Windows PowerShell 5.1. The four command signatures above match their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
+
 **The real test** is a snapshot of a Windows VM: one DC and one member or standalone
 machine. Take the snapshot first. The loader has no branch option; to test a build, pass
 `-ModuleZipUri` a directly downloadable module ZIP with `WindowsHardening/` at its root,
