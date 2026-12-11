@@ -146,6 +146,8 @@ skip GPO linking or policy refresh.
 
 See [the GPO catalog](WindowsHardening/GPO-CATALOG.md) for the draft policies, link scope, settings, and runtime edits. No GPO link should be created directly from PowerShell: import the matching backup from `gpo-v1` first.
 
+Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups in `WindowsHardening/Data/GpoBackups/DomainAudit`. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Task 77 records Windows default-path and startup/repeat evidence; task 66 records refresh-failure gating and full rollback. The final owned A-G acceptance run passed on the c19 lab pair (dc2019/srv2019, Windows Server 2019 build 17763, RunId `be4731ed51c6411282679b49c6e754f2`; A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`; `ralph/evidence/09-e2e/t88/HANDOFF.txt`, `t90/HANDOFF.txt`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable. See [the complete 57-row coverage inventory and legacy-function crosswalk](docs/DOMAIN-AUDIT-COVERAGE.md) for exact source paths, settings, conditional gates, validation status, migration, and rollback.
+
 By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
 computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
 After those selections, it asks whether to link additional GPOs. If yes, choose one or

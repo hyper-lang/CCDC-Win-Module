@@ -612,7 +612,7 @@ These have all caused real bugs here.
 
 ## Testing
 
-There is no automated test suite. What works:
+There is no general-purpose unit test suite. The audit GPO tooling has a dedicated automated regression runner, described below. What works:
 
 **Parse check and export check.** This runs on Linux with `pwsh`, too:
 
@@ -628,6 +628,13 @@ $m = Get-Module WindowsHardening
     Where-Object { -not (& $m { param($n) Get-Command $n -CommandType Function -ErrorAction Ignore } $_) }
 # ^ prints any manifest entry with no matching function
 ```
+
+**Audit GPO regression runner.** For the domain auditing GPOs, `Tools/AuditGpo/Invoke-AuditRegression.ps1` runs the parse and
+export check above plus every `Test-Audit*.ps1` suite, a coverage cross-check against the source tuples in `ralph/Windows_Audit_with_GPO_paths.txt` and the promoted `docs/DOMAIN-AUDIT-COVERAGE.json`
+and a fault-injection harness (temporary copies only), with per-suite timeouts, timing and pass/fail counts; it exits nonzero on
+any failure. Run it before and after any change to the audit payload. `-AllowStaleBackups` tolerates the documented export drift
+only and is not closure-grade: strict mode (no switch) is required at closure. The checks are Linux logic checks, not Windows
+effective-policy evidence. Windows evidence is indexed in `ralph/evidence/09-e2e/README.md`: task 77 documents default-path application and repeat/startup idempotency on both hosts; task 66 documents refresh-failure gating and full domain/endpoint rollback. These runs preserve historical harness assertion failures with their independent explanations in their handoffs. The owned A-G acceptance run of the maintained harness passed on pair c19 (dc2019/srv2019, Windows Server 2019 build 17763, RunId `be4731ed51c6411282679b49c6e754f2`): A 4/4, B 9/9, C 11/11, D rerun 10/10 (task 88, `t88/HANDOFF.txt`) and E 16/0, F 4/0, G 13/0 with the real Windows adapter two-transaction cleanup Committed and `FINAL-ARCHIVE-STATUS` `VERDICT=COMMITTED` (task 90, `t90/HANDOFF.txt`). Harness defects found on the way (progress-file lock, phase G owner-record gate, aside-path manifest) are fixed with regressions and mutation proofs; phase G is not rerunnable after a successful restore (use `-ResumeRestoreEvidence`, see `Tools/AuditGpo/README.md`). Limitations: Server 2019 rather than 2016, conditional features only where present, Tamper Protection and platform gates. The 57-row disposition table and independent 22-effect `Enable-AdvancedAuditing` crosswalk are documented in `docs/DOMAIN-AUDIT-COVERAGE.md`.
 
 **Logic tests with stand-ins.** Run code inside the module's scope and replace the
 system cmdlets with fake versions, so the logic can run on any machine:

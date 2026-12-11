@@ -72,6 +72,31 @@ function Invoke-DomainHardening {
         Direction, and RemoteAddress are optional.
     .PARAMETER FirewallPortRulesToRemove
         Names of previously added domain port rules to remove.
+    .PARAMETER AuditGpoSourcePath
+        Optional folder holding AuditGpoBackupIndex.json and manifest.xml for the advanced
+        auditing GPOs. Default: the bundled Data\GpoBackups\DomainAudit. A bad path fails the
+        audit step before any change; it never falls back to the bundled backups.
+    .PARAMETER AuditDeploymentParameter
+        Optional hashtable of advanced-auditing deployment parameters (see AuditGpoSpec.psd1).
+        Unsupplied values stay unconfigured and are reported; nothing prompts.
+    .PARAMETER AuditTranscriptionOutputDirectory
+        Optional PowerShell transcription output directory for the auditing GPOs.
+    .PARAMETER AuditEventLogReaderSid
+        Optional SID granted event log read access by the auditing GPOs.
+    .PARAMETER AuditEventLogReaderSddl
+        Optional SDDL alternative to -AuditEventLogReaderSid.
+    .PARAMETER AuditDnsAnalyticalCapacityApproved
+        Approves enabling the DNS analytical log capacity setting.
+    .PARAMETER AuditSysmonPackagePath
+        Optional UNC path to the approved Sysmon64.exe package. Supply with its SHA-256 and the config path/hash.
+    .PARAMETER AuditSysmonPackageSha256
+        SHA-256 hash of the approved Sysmon package.
+    .PARAMETER AuditSysmonConfigPath
+        Optional UNC path to the approved Sysmon configuration XML.
+    .PARAMETER AuditSysmonConfigSha256
+        SHA-256 hash of the approved Sysmon configuration.
+    .PARAMETER AuditSysmonManageExisting
+        Approves replacing configuration only on pre-existing Sysmon installations.
     .PARAMETER LogPath
         Path for log files. Default: C:\Windows\Logs\Hardening.
     .EXAMPLE
@@ -102,6 +127,17 @@ function Invoke-DomainHardening {
         [hashtable[]]$FirewallPortRulesToAdd = @(),
         [string[]]$FirewallPortRulesToRemove = @(),
         [string]$LogPath,
+        [string]$AuditGpoSourcePath,
+        [hashtable]$AuditDeploymentParameter,
+        [string]$AuditTranscriptionOutputDirectory,
+        [string]$AuditEventLogReaderSid,
+        [string]$AuditEventLogReaderSddl,
+        [switch]$AuditDnsAnalyticalCapacityApproved,
+        [string]$AuditSysmonPackagePath,
+        [string]$AuditSysmonPackageSha256,
+        [string]$AuditSysmonConfigPath,
+        [string]$AuditSysmonConfigSha256,
+        [switch]$AuditSysmonManageExisting,
         [object]$State = $null
     )
 
@@ -136,9 +172,9 @@ function Invoke-DomainHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 1/15'
+        $script:NextStepLabel = 'Domain 1/16'
         Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State
-        $script:NextStepLabel = 'Domain 2/15'
+        $script:NextStepLabel = 'Domain 2/16'
         Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State
     }
 
@@ -152,28 +188,42 @@ function Invoke-DomainHardening {
         Write-Status "Pre-hardening domain GPO backup: $domainGpoBackup" -State $State
         $gpoReady = $true
     } catch {
-        Write-Status -Level Warning "Draft GPO source unavailable; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
+        Write-Status -Level Warning "GPO preparation failed; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
+    }
+    # Advanced auditing replaces the legacy audit GPO only when every endpoint baseline is captured and the
+    # rollback manifest is written. If not, auditing is skipped (legacy links untouched) and the other GPO steps continue.
+    $auditReady = $false
+    $auditPreparation = $null
+    if ($gpoReady) {
+        try {
+            $auditPreparation = Initialize-CcdcDomainAuditRollback -BackupPath $domainGpoBackup
+            $auditReady = $true
+            Write-Status "Validated pre-change audit baselines on $(@($auditPreparation.Endpoints).Count) domain server/DC endpoint(s)." -State $State
+        } catch {
+            Write-Status -Level Warning "Audit endpoint preparation failed; advanced auditing GPOs will be skipped and legacy audit links left unchanged. Other GPO steps continue. $($_.Exception.Message)" -State $State
+            Add-HardeningWarning -State $State -Warning "[AUDIT GPO] endpoint preparation failed: $($_.Exception.Message)"
+        }
     }
 
-    $script:NextStepLabel = 'Domain 3/15'
+    $script:NextStepLabel = 'Domain 3/16'
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
-        Remove-AdminUsers -State $State -StepLabel 'Domain 3/15'
+        Remove-AdminUsers -State $State -StepLabel 'Domain 3/16'
     }
 
     Write-Banner 'Pre-linking VSS snapshot' -Style Inline -Log -State $State
     $null = New-HardeningVssSnapshot -State $State
 
     $roleDefinitions = @(
-        @{ Role = 'Database'; Label = 'MSSQL database'; Step = 'Domain 10/15' }
-        @{ Role = 'Web';      Label = 'Web server'; Step = 'Domain 10/15' }
-        @{ Role = 'WinRM';    Label = 'WinRM management'; Step = 'Domain 10/15' }
-        @{ Role = 'SSH';      Label = 'SSH'; Step = 'Domain 10/15' }
-        @{ Role = 'RDP';      Label = 'RDP'; Step = 'Domain 10/15' }
-        @{ Role = 'FTP';      Label = 'FTP (IIS FTP service)'; Step = 'Domain 10/15' }
-        @{ Role = 'SMB';      Label = 'SMB file sharing'; Step = 'Domain 10/15' }
-        @{ Role = 'Mail';     Label = 'Mail'; Step = 'Domain 10/15' }
+        @{ Role = 'Database'; Label = 'MSSQL database'; Step = 'Domain 11/16' }
+        @{ Role = 'Web';      Label = 'Web server'; Step = 'Domain 11/16' }
+        @{ Role = 'WinRM';    Label = 'WinRM management'; Step = 'Domain 11/16' }
+        @{ Role = 'SSH';      Label = 'SSH'; Step = 'Domain 11/16' }
+        @{ Role = 'RDP';      Label = 'RDP'; Step = 'Domain 11/16' }
+        @{ Role = 'FTP';      Label = 'FTP (IIS FTP service)'; Step = 'Domain 11/16' }
+        @{ Role = 'SMB';      Label = 'SMB file sharing'; Step = 'Domain 11/16' }
+        @{ Role = 'Mail';     Label = 'Mail'; Step = 'Domain 11/16' }
     )
     $selectedCoreRoleServers = @{}
     if ($gpoReady) {
@@ -207,13 +257,13 @@ function Invoke-DomainHardening {
     }
 
     $additionalDefinitions = @(
-        @{ Role = 'LinuxSSH'; Label = 'Linux SSH access (SSSD GPO)'; Step = 'Domain 10/15' }
-        @{ Role = 'Ping'; Label = 'Ping'; Step = 'Domain 10/15' }
-        @{ Role = 'SNMP'; Label = 'SNMP'; Step = 'Domain 10/15' }
-        @{ Role = 'ADCS'; Label = 'AD CS Certificate Authority'; Step = 'Domain 10/15' }
-        @{ Role = 'XAMPP'; Label = 'XAMPP web ports'; Step = 'Domain 10/15' }
-        @{ Role = 'MySQLMariaDB'; Label = 'MySQL/MariaDB ports'; Step = 'Domain 10/15' }
-        @{ Role = 'SQLBrowser'; Label = 'SQL Browser'; Step = 'Domain 10/15' }
+        @{ Role = 'LinuxSSH'; Label = 'Linux SSH access (SSSD GPO)'; Step = 'Domain 11/16' }
+        @{ Role = 'Ping'; Label = 'Ping'; Step = 'Domain 11/16' }
+        @{ Role = 'SNMP'; Label = 'SNMP'; Step = 'Domain 11/16' }
+        @{ Role = 'ADCS'; Label = 'AD CS Certificate Authority'; Step = 'Domain 11/16' }
+        @{ Role = 'XAMPP'; Label = 'XAMPP web ports'; Step = 'Domain 11/16' }
+        @{ Role = 'MySQLMariaDB'; Label = 'MySQL/MariaDB ports'; Step = 'Domain 11/16' }
+        @{ Role = 'SQLBrowser'; Label = 'SQL Browser'; Step = 'Domain 11/16' }
     )
     $selectedAdditionalRoleServers = @{}
     foreach ($definition in $additionalDefinitions) {
@@ -286,23 +336,41 @@ function Invoke-DomainHardening {
 
     if ($gpoReady) {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
-    $script:NextStepLabel = 'Domain 4/15'
+    $script:NextStepLabel = 'Domain 4/16'
+    if ($auditReady) {
+        $auditParams = @{
+            BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $AuditGpoSourcePath
+            DeploymentParameter = $AuditDeploymentParameter; TranscriptionOutputDirectory = $AuditTranscriptionOutputDirectory
+            EventLogReaderSid = $AuditEventLogReaderSid; EventLogReaderSddl = $AuditEventLogReaderSddl
+            DnsAnalyticalCapacityApproved = $AuditDnsAnalyticalCapacityApproved
+            SysmonPackagePath = $AuditSysmonPackagePath; SysmonPackageSha256 = $AuditSysmonPackageSha256
+            SysmonConfigPath = $AuditSysmonConfigPath; SysmonConfigSha256 = $AuditSysmonConfigSha256
+            SysmonManageExisting = $AuditSysmonManageExisting; State = $State
+        }
+        $auditOutcome = Invoke-CcdcDomainAuditDeployment @auditParams
+        if (-not $auditOutcome.Applied) {
+            # Later GPO steps do not depend on audit GPO contents, so they continue (with this warning) instead of leaving
+            # firewall/baseline hardening undone; the failure stays visible in the log and run summary.
+            Write-Status -Level Warning "Advanced auditing was not applied ($($auditOutcome.Status)); continuing with later GPO steps." -State $State
+        }
+    } else {
+        Write-Status -Level Skip 'Advanced auditing GPOs skipped: endpoint preparation was not rollback-ready' -State $State
+    }
+
+    $script:NextStepLabel = 'Domain 5/16'
     Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 5/15'
+    $script:NextStepLabel = 'Domain 6/16'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 6/15'
+    $script:NextStepLabel = 'Domain 7/16'
     Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State
 
-    $script:NextStepLabel = 'Domain 7/15'
+    $script:NextStepLabel = 'Domain 8/16'
     Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 8/15'
+    $script:NextStepLabel = 'Domain 9/16'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
-
-    $script:NextStepLabel = 'Domain 9/15'
-    Link-DomainAuditGpo -BackupRoot $backupRoot -State $State
 
     foreach ($definition in $roleDefinitions) {
         $roleKey = $definition.Role
@@ -335,7 +403,7 @@ function Invoke-DomainHardening {
         Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
     }
 
-    $script:NextStepLabel = 'Domain 11/15'
+    $script:NextStepLabel = 'Domain 12/16'
     foreach ($portRule in $FirewallPortRulesToAdd) {
         Add-DomainFirewallPortRule @portRule -State $State
     }
@@ -346,7 +414,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'No additional domain firewall port rules requested' -State $State
     }
 
-    $script:NextStepLabel = 'Domain 12/15'
+    $script:NextStepLabel = 'Domain 13/16'
     if (-not $SkipSplunk -and -not $SplunkIP) {
         $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State
     }
@@ -359,7 +427,7 @@ function Invoke-DomainHardening {
     }
 
     Write-Banner 'Refresh Group Policy' -Style Inline -Log -State $State
-    $script:NextStepLabel = 'Domain 13/15'
+    $script:NextStepLabel = 'Domain 14/16'
     Invoke-HardeningOperation -State $State -OperationName 'Refresh Group Policy' -ScriptBlock {
         try {
             Invoke-CcdcGpUpdate
@@ -378,14 +446,14 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Splunk installation skipped (-SkipSplunk)' -State $State
     } else {
         if (-not $SplunkIP) { $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State }
-        $script:NextStepLabel = 'Domain 14/15'
+        $script:NextStepLabel = 'Domain 15/16'
         Install-Splunk -IP $SplunkIP -State $State
     }
 
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 15/15'
+        $script:NextStepLabel = 'Domain 16/16'
         Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State
     }
 

@@ -202,6 +202,7 @@ function Set-OperationStatus {
 # are added when invoked through Set-OperationStatus.
 $script:TrackedOperations = @(
     "Initialize Context",
+    "Migrate Legacy Domain Audit GPO", "Link Domain Advanced Auditing GPOs",
     "Link DC Allow AD GPO", "Link Domain Firewall GPO", "Link Domain GPO Update Interval",
     "Link Domain Good-GPO", "Link Splunk Server GPO", "Link Database Access GPO",
     "Link Web Server GPO", "Link Mail Server GPO", "Link WinRM Management GPO",
@@ -211,7 +212,7 @@ $script:TrackedOperations = @(
     "Change Administrator Password", "Zulu Passwords", "Add Competition Users", "Change Passwords", "Patch Mimikatz",
     "Configure Firewall", "Remove Remote Management",
     "Disable Unused Network Protocols", "Mitigate EternalBlue",
-    "Enable Advanced Auditing", "Configure Splunk",
+    "Configure Splunk",
     "Set Execution Policy"
 )
 
