@@ -44,7 +44,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
             }
             DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-rerun/RESULT.md' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -116,7 +116,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
             }
             DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-rerun/RESULT.md' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'Enabled'
         }

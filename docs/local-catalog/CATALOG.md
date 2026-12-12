@@ -423,7 +423,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Win11: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2016: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2019: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2022: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2025: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.)
 **Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value \(domain\-gpo\-reference\.json\), so nothing overrides it from the CCDC v1 package\. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side \(see candidates\.md X6\-X8\)\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `Untested` (no completed-run evidence recorded)
+**Evidence:** `LabImport`: ralph/evidence/name\-resolution\-native\-rerun/RESULT\.md
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient`; these are independent states.
 
 ### `NameResolution.MdnsOffDnscache`
@@ -462,7 +462,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Win11: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2016: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2019: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2022: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2025: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.)
 **Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value \(domain\-gpo\-reference\.json\), so nothing overrides it from the CCDC v1 package\. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side \(see candidates\.md X6\-X8\)\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `Untested` (no completed-run evidence recorded)
+**Evidence:** `LabImport`: ralph/evidence/name\-resolution\-native\-rerun/RESULT\.md
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp`; these are independent states.
 
 
