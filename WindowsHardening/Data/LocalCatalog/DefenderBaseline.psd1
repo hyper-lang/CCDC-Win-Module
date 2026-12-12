@@ -6,7 +6,7 @@
     Id                = 'DefenderBaseline'
     DisplayName       = 'CCDC v1 Local Defender Baseline'
     Title             = 'Defender Baseline'
-    Description       = 'Opt-in Defender policy keys: real-time, behavior, IOAV, on-access and script scanning on; heuristics, archive and removable-drive scanning on; MAPS Basic; block at first sight; PUA protection; automatic server-role exclusions kept; update signatures on startup.'
+    Description       = 'Opt-in Defender policy keys: real-time, behavior, IOAV, on-access and script scanning on; heuristics, archive and removable-drive scanning on; MAPS Advanced; block at first sight; PUA protection; automatic server-role exclusions kept; update signatures on startup.'
     Purpose           = 'Policy-key equivalent of the module Enable-Defender preference calls, mirroring the CCDC v1 Defender Baseline GPO subset that is safe to review per entry. Gives standalone machines the same Defender posture as domain members.'
     DomainCounterpart = @('CCDC v1 Defender Baseline')
     FrozenSteps       = 'New'
@@ -217,15 +217,15 @@
             Default         = 'OptIn'
         }
         @{
-            Id              = 'DefenderBaseline.SpynetReportingBasic'
+            Id              = 'DefenderBaseline.SpynetReportingAdvanced'
             Channel         = 'RegistryPolicy'
             Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet'
             ValueName       = 'SpynetReporting'
             Type            = 'REG_DWORD'
-            Data            = 1
-            Effect          = 'Sets Microsoft MAPS cloud reporting to Basic (1).'
-            SafetyRationale = 'OptIn only. MISMATCH FLAGGED FOR THE USER: this entry mirrors the domain Defender Baseline value 1 (Basic MAPS), while the module Enable-Defender sets MAPSReporting Advanced (2). When this section is applied the policy pins 1, so the module cannot raise it to Advanced; the module itself notes policy values 0 or 1 pin MAPS below Advanced. Needs internet for cloud lookups and is harmless offline.'
-            BreakageRisk    = @{ Level = 'Low'; Text = 'Cloud protection is Basic instead of Advanced. Offline hosts see no change.' }
+            Data            = 2
+            Effect          = 'Sets Microsoft MAPS cloud reporting to Advanced (2), the same level the module Enable-Defender sets.'
+            SafetyRationale = 'OptIn only. User decision 2026-12-12: SpynetReporting=2 (Advanced MAPS), matching the module Enable-Defender (MAPSReporting Advanced). This intentionally differs from the domain Defender Baseline value 1 (Basic MAPS); on domain members the domain GPO still wins over local policy. Pinning 2 keeps policy from holding MAPS below the Advanced level the module sets. Needs internet for cloud lookups and is harmless offline; Advanced sends additional file-level metadata to Microsoft.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Advanced MAPS sends more cloud telemetry to Microsoft than Basic (a data-egress consideration). Offline hosts see no change.' }
             RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
@@ -235,9 +235,9 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value but to 1 (Basic); the local value is 2 (Advanced) by user decision. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Evidence        = @{ Status = 'Untested'; Reference = '' }
-            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'OptIn'
         }
         @{

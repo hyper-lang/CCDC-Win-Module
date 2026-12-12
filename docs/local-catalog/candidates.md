@@ -20,7 +20,7 @@ SecurityTemplate. Decisions: Accept-Default (Default `Enabled`, only in a Gate N
 section), Accept-OptIn, Exclude. Exclusion criterion codes follow SCHEMA.md
 section 7: LOCKOUT (operator access), SCORED (scored-service breakage), REBOOT, or `-` (none
 hit; excluded for low value or because the OS default already equals the value
-and no guard is needed). Server 2016 column: S = support established, P = partial or unverified, U = known unsupported. An unverified setting is not applied pending evidence even when marked P. All 38 authored entries currently have `Untested` evidence: the frozen package has no completed result artifact demonstrating these exact catalog settings. Definitions and expected-results procedures do not qualify as lab evidence. Cataloged means data exists only; the machinery loop has not implemented bulk application.
+and no guard is needed). Server 2016 column: S = support established, P = partial or unverified, U = known unsupported. An unverified setting is not applied pending evidence even when marked P. All 42 authored entries currently have `Untested` evidence: the frozen package has no completed result artifact demonstrating these exact catalog settings. Definitions and expected-results procedures do not qualify as lab evidence. Cataloged means data exists only; the machinery loop has not implemented bulk application.
 
 ## 1. Current section organization
 
@@ -32,6 +32,7 @@ and no guard is needed). Server 2016 column: S = support established, P = partia
 | DefenderBaseline | D1-D13 | `OptIn:Defender`, default off | New | RP |
 | SmbAccess | S1-S5 plus frozen step 6 values | Gate None; RP and ST | 6 (frozen step) | RP, ST |
 | RdpAccess, WinRmAccess | existing channel-gated entries | RDP / WinRM, default off | 9 (frozen step) | RP |
+| NameResolution | four entries, X6-X8 (LLMNR, mDNS x2, WPAD), user decision 2026-12-12 | Gate None, DefaultEnabled true | New | RP |
 | FirewallBaseline | empty tag-only section | Gate None | 4 (frozen step) | Firewall |
 
 Sections are the only opt-in unit. There is no per-entry
@@ -91,7 +92,7 @@ the lab and comes from the module's own `Server2016` branches, not from a test.
 | D6 | `...\Scan` DisableRemovableDriveScanning = 0 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | Low risk; scans USB media. Catalog entry: `DefenderBaseline.ScanDisableRemovableDriveScanning`. |
 | D7 | `...\Scan` DisableHeuristics = 0 (DWORD) | RP | Accept-OptIn | SCORED | S | Defender Baseline | Heuristic detection raises false-positive risk. Catalog entry: `DefenderBaseline.ScanDisableHeuristics`. |
 | D8 | `...\Scan` DisableArchiveScanning = 0 (DWORD) | RP | Accept-OptIn | - | S | none | Module `Enable-Defender` sets this preference; not in the domain baseline. Catalog entry: `DefenderBaseline.ScanDisableArchiveScanning`. |
-| D9 | `...\Spynet` SpynetReporting = 1 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | **UNRESOLVED USER CHOICE:** Domain GPO uses 1 (Basic MAPS); module uses Advanced (2). The catalog currently records 1, but this decision remains open for the user. Needs internet; harmless offline. Catalog entry: `DefenderBaseline.SpynetReportingBasic`. |
+| D9 | `...\Spynet` SpynetReporting = 2 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | **RESOLVED (user decision 2026-12-12):** Advanced MAPS (2), matching the module `Enable-Defender`; this intentionally differs from the domain Defender Baseline value 1 (Basic MAPS), and the domain GPO still wins on domain members. Needs internet; harmless offline. Catalog entry: `DefenderBaseline.SpynetReportingAdvanced` (renamed from `SpynetReportingBasic`). |
 | D10 | `...\Spynet` DisableBlockAtFirstSeen = 0 (DWORD) | RP | Accept-OptIn | SCORED | P | Defender Baseline | Cloud block at first sight; needs MAPS and may not be honored by the 2016 inbox engine (unverified). Catalog entry: `DefenderBaseline.SpynetDisableBlockAtFirstSeen` |
 | D11 | `Software\Policies\Microsoft\Windows Defender` PUAProtection = 1 (DWORD) | RP | Accept-OptIn | SCORED | P | none | Blocks "potentially unwanted" admin tools the operators may use. Module uses Enabled (or AuditMode); 2016 behavior unverified. Catalog entry: `DefenderBaseline.PuaProtectionEnabled` |
 | D12 | `...\Exclusions` DisableAutoExclusions = 0 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | Keeps automatic server-role exclusions, protecting scored service performance. Mirrors domain. Catalog entry: `DefenderBaseline.ExclusionsKeepAutoExclusions` |
@@ -129,9 +130,9 @@ the lab and comes from the module's own `Server2016` branches, not from a test.
 | X3 | `Mitigate-ZeroLogon.ps1` | Exclude (covered) | - | S | none | Direct firewall RPC scoping (step 5/4); no registry entry. See C23. |
 | X4 | `Disable-UnusedNetworkProtocols.ps1`: Tcpip6 DisabledComponents = 255 | Exclude | REBOOT | S | none | Needs a reboot; IPv6 off can break scored services. Step stays direct (adapter binding). |
 | X5 | NetBT `NodeType` / per-interface NetbiosOptions | Exclude | - | S | none | NetBIOS disable is the existing direct step; per-interface keys are not policy values. |
-| X6 | LLMNR `Software\Policies\Microsoft\Windows NT\DNSClient` EnableMulticast = 0 | Not added (user has not directed a fix) | - | S | none | Carried gap, SCHEMA.md section 8. |
-| X7 | mDNS `...\DNSClient` EnableMDNS = 0 | Not added (user has not directed a fix) | - | S | none | Carried gap. |
-| X8 | WPAD (`WinHttpAutoProxySvc` Start, `Wpad` DisableWpad) | Not added (user has not directed a fix) | - | S | none | Carried gap. |
+| X6 | LLMNR `Software\Policies\Microsoft\Windows NT\DNSClient` EnableMulticast = 0 | **Resolved locally (user decision 2026-12-12): Accept-Default** in the new default-on `NameResolution` section | - | S | none | Medium breakage risk (single-label names with no DNS). **Still open on the domain side:** no CCDC v1 domain GPO disables LLMNR; this change does not touch the domain GPOs. Catalog entry: `NameResolution.LlmnrOff`. |
+| X7 | mDNS `...\Windows NT\DNSClient` EnableMDNS = 0, plus `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters` EnableMDNS = 0 | **Resolved locally (user decision 2026-12-12): Accept-Default** in `NameResolution` | - | P | none | Low breakage risk. Two registry values because the policy-path value is documented only for newer builds while the Dnscache value is the one Windows 10 1703+ and Server 2019+ honor; Server 2016 predates the mDNS resolver. Untested. **Still open on the domain side.** Catalog entry: `NameResolution.MdnsOffPolicy`. Catalog entry: `NameResolution.MdnsOffDnscache`. |
+| X8 | WPAD `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp` DisableWpad = 1 | **Resolved locally (user decision 2026-12-12): Accept-Default** in `NameResolution` | - | S | none | Medium breakage risk (hosts behind a WPAD-discovered proxy). The `WinHttpAutoProxySvc` Start service edit was not used (service-state change, reboot, wider breakage). **Still open on the domain side.** Catalog entry: `NameResolution.WpadAutoDetectOff`. |
 | X9 | Domain Audit policy / audit subcategories (`AuditPolicy` channel) | Held (user decision 2026-12-10) | - | - | CCDC v1 Domain Audit | Every-server subset, no DC-only items, when sequenced in. SCHEMA.md section 6. |
 | X10 | ASR rules (19 IDs in `Enable-Defender.ps1`), Webshell Exchange-only | Held (user decision 2026-12-10) | - | - | CCDC v1 Defender Baseline | Block 13 / Audit-first 4 / Audit-only prevalence modes when sequenced in. |
 
@@ -157,33 +158,33 @@ Rationale:
 
 ## 4. Measured catalog size
 
-Current authored catalog size (after reconciliation): eight section files, 38 total entries (37 RegistryPolicy plus one SecurityTemplate). Count the accessor/validator in the production figure: 1,097 section-data lines + 362 accessor/validator lines = 1,459 production lines. The measurement includes both section data and accessor/validator production code.
+Current authored catalog size (after reconciliation): nine section files, 42 total entries (41 RegistryPolicy plus one SecurityTemplate). Count the accessor/validator in the production figure: 1,221 section-data lines + 371 accessor/validator lines = 1,592 production lines. The measurement includes both section data and accessor/validator production code.
 
 | Production component | Files / entries | Lines |
 |---|---:|---:|
-| Section data | 8 files; 38 total entries (37 RegistryPolicy, one SecurityTemplate) | 1,097 |
-| Accessor and validator | `Get-LocalCatalog.ps1` | 362 |
-| **Catalog production total** | **data + accessor/validator** | **1,459** |
+| Section data | 9 files; 42 total entries (41 RegistryPolicy, one SecurityTemplate) | 1,221 |
+| Accessor and validator | `Get-LocalCatalog.ps1` | 371 |
+| **Catalog production total** | **data + accessor/validator** | **1,592** |
 
-This measured catalog-specific production total is within the 800-1,500 line
-estimate. Held ASR and auditing are excluded from the count and scope. Any
+This measured catalog-specific production total (1,592) now exceeds the original
+800-1,500 line estimate after the NameResolution section was added. Held ASR and auditing are excluded from the count and scope. Any
 future size estimate must include the accessor/validator, not just `.psd1`
 data.
 
-**Flag for the user (D9):** DefenderBaseline.SpynetReportingBasic mirrors the domain value SpynetReporting=1 (Basic MAPS), but the module `Enable-Defender` sets MAPSReporting Advanced (2). While the section is applied the policy pins 1 and the module cannot raise it. Confirm whether the local value should stay 1 (match domain) or become 2 (match module).
+**D9 resolved (user decision 2026-12-12):** `DefenderBaseline.SpynetReportingAdvanced` sets SpynetReporting=2 (Advanced MAPS), matching the module `Enable-Defender`. The domain Defender Baseline GPO keeps 1 (Basic MAPS); on domain members the domain GPO wins.
 
 
-## Technical source review and unresolved choice
+## Technical source review and recorded decisions
 
 - SMB signing: [Microsoft Learn SMB signing overview](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview) says SMB2+ `EnableSecuritySignature` is ignored and requiring signing can reject peers that do not negotiate signing; [Microsoft KB 4458042](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/reduced-performance-after-smb-encryption-signing) documents performance impact in some Server 2016/2019 RDMA cases. [Microsoft registry-change guidance](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/cannot-open-file-shares-group-policy-snap-ins) says to restart the Server and Workstation services after changing SMB signing registry values; this catalog does not force those restarts. The recorded default-on RequireSecuritySignature choice remains unchanged, but it conflicts with the epic rule excluding defaults that can break scored services. The same unresolved exclusion tension applies to S1-S4 anonymous restrictions and S5 Guest disabling: each can affect an explicitly dependent scored workflow. Preserve the recorded default choices for user review; do not treat the section skip as proof those workflows are safe. No reboot is forced. Inspect scored SMB clients/shares and Guest-dependent workflows before applying. No lab behavior has been demonstrated.
 - Anonymous restrictions: [Microsoft policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions) describes distinct semantics: RestrictAnonymousSAM blocks SAM enumeration; RestrictAnonymous blocks SAM and share enumeration; EveryoneIncludesAnonymous controls whether anonymous tokens receive Everyone permissions; RestrictNullSessAccess limits null-session access to named pipes and shares. Its restart note concerns a separate credential-storage setting, not these four catalog entries. These default-on entries can break scored workflows that rely on anonymous enumeration/access, so their recorded choice conflicts with the general scored-service exclusion and remains explicit for user review. Stored policy is not proof of live activation or service behavior; all four are Untested.
 - Guest: [Microsoft SMB guest-access guidance](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-interception-defense?tabs=group-policy) recommends disabling guest access where it is not already disabled by default. The catalog entry only disables the built-in Guest account, does not alter Administrator/operator accounts, has `RequiresReboot=false` (no reboot is forced by this catalog), and is Untested. That field does not claim immediate account-state activation or demonstrated Guest-authentication behavior.
 - **Decision 2026-12-11 (default-on accepted):** the user accepted default-on for CommonBaseline and SmbAccess as worth the risk. Six SmbAccess entries are labeled **High** breakage risk in catalog data (accepted risk, keep default-on): `SmbAccess.SigningRequire`, `SmbAccess.RestrictAnonymous`, `SmbAccess.RestrictAnonymousSam`, `SmbAccess.EveryoneExcludesAnonymous`, `SmbAccess.RestrictNullSessAccess`, `SmbAccess.GuestAccountDisabled`. Values, gates and defaults are unchanged. Validator exception: `BreakageRisk.AcceptedDefaultOn = $true` with the text `Accepted risk, keep default-on`.
-- **Open item X6 (LLMNR/WPAD/mDNS):** still open; no fix chosen.
-- Open user choice D9 remains explicit: `SpynetReporting=1` matches the domain catalog while the module sets Advanced (`2`). No value is changed here.
+- **X6-X8 (LLMNR/mDNS/WPAD) resolved for the local path (user decision 2026-12-12):** disabled by the default-on `NameResolution` section. **Still open on the domain side:** the CCDC v1 domain GPOs do not disable LLMNR, WPAD or mDNS, and this change deliberately does not expand into the domain GPO package.
+- D9 resolved (2026-12-12): `SpynetReporting=2` (Advanced MAPS), matching the module; the domain GPO value 1 is unchanged.
 
 ## 5. Summary of decisions
 
 60 rows: Accept-Default 10 (C1-C5, S1-S5), Accept-OptIn 20 new (C6-C12, D1-D13) plus R1
 (already cataloged as `RdpAccess.NlaRequired`), Exclude 23 (incl. S6, X2, X3 marked
-"covered"), Held 3 (D16, X9, X10), Not added (carried gap) 3 (X6-X8). Every row carries a decision and rationale. Accepted rows have catalog data, but the machinery loop has not implemented bulk application. Candidate dispositions remain subject to the user's final approval.
+"covered"), Held 3 (D16, X9, X10), Accept-Default via the local `NameResolution` section 3 (X6-X8; domain-side gap still open). Every row carries a decision and rationale. Accepted rows have catalog data, but the machinery loop has not implemented bulk application. Candidate dispositions remain subject to the user's final approval.

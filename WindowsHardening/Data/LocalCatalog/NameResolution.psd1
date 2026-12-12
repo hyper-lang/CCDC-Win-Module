@@ -1,0 +1,124 @@
+@{
+    # Name-resolution poisoning surface (LLMNR, mDNS, WPAD), added by user decision 2026-12-12 (candidates X6-X8 resolved
+    # for the local path). Not frozen-step coverage: frozen step 10 (Disable Unused Network Protocols) never touched these
+    # (it handled IPv6 and NetBIOS-over-TCP/IP, both still dropped), so FrozenSteps is 'New'. Kept as its own section,
+    # not part of CommonBaseline, so it can be skipped independently (-SkipSection NameResolution) when a host needs
+    # LLMNR, mDNS or WPAD, and because CommonBaseline mirrors only the Domain Common Baseline credential subset.
+    # NOT covered: the CCDC v1 domain GPOs still do not disable LLMNR/WPAD/mDNS (open gap on the domain side).
+    # Registry targets (no key is shared with another section):
+    #   LLMNR  HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient            EnableMulticast = 0
+    #   mDNS   HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient            EnableMDNS      = 0 (newer ADMX)
+    #   mDNS   HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters      EnableMDNS      = 0 (Win10 1703+/2019+)
+    #   WPAD   HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp  DisableWpad = 1
+    Id                = 'NameResolution'
+    DisplayName       = 'CCDC v1 Local Name Resolution'
+    Title             = 'Name Resolution'
+    Description       = 'Turns off the multicast and auto-discovery name-resolution protocols that enable spoofing and relay attacks: LLMNR, mDNS and WPAD proxy auto-discovery.'
+    Purpose           = 'Closes the LLMNR, mDNS and WPAD poisoning paths on a member or standalone machine. DNS stays the only name-resolution path; SSH, RDP and WinRM are not changed. Fills the LLMNR/WPAD/mDNS gap that the frozen package never covered; the domain GPOs still do not cover it.'
+    DomainCounterpart = @('None')
+    FrozenSteps       = 'New'
+    Channels          = @('RegistryPolicy')
+    Gate              = 'None'
+    DefaultEnabled    = $true
+    ApplySemantics    = 'Default: applied on every local hardening run unless the operator skips the NameResolution section (for example on a workgroup host that depends on LLMNR or a host that finds its proxy through WPAD). No CCDC v1 domain GPO sets these values yet, so nothing overrides them from that package; on domain members any other linked domain GPO that sets the same policy wins over local policy (domain precedence).'
+    Verification      = 'Read-only: LGPO /parse plus registry reads of DNSClient EnableMulticast and EnableMDNS, Dnscache Parameters EnableMDNS and WinHttp DisableWpad. Reports NoEvidence where a read cannot run; never mutates and never downloads. Readback proves stored/live values only, not that the DNS Client or WinHTTP has picked them up.'
+    BackupKeys        = @('HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', 'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp')
+    Entries           = @(
+        @{
+            Id              = 'NameResolution.LlmnrOff'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
+            ValueName       = 'EnableMulticast'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Turns off LLMNR (link-local multicast name resolution) via the Turn off multicast name resolution policy, removing the name-poisoning path used by Responder-style attacks.'
+            SafetyRationale = 'LLMNR is only a fallback after DNS fails for single-label names. Scored services, SSH, RDP and WinRM resolve names through DNS or IP addresses and are untouched. Disabling LLMNR is a standard Windows hardening step.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'Hosts that rely on LLMNR to resolve single-label names on a network with no working DNS (small workgroups without a DNS server) lose that fallback; DNS-resolved names are unaffected.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots. Hardening never restarts the service or reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'Enabled'
+        },
+        @{
+            Id              = 'NameResolution.MdnsOffPolicy'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
+            ValueName       = 'EnableMDNS'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Turns off multicast DNS (mDNS) name resolution via the DNS Client policy value, closing the mDNS spoofing path.'
+            SafetyRationale = 'mDNS is used only for .local and zeroconf-style discovery. DNS-based scored services and operator access paths are untouched. This is the policy-path counterpart of NameResolution.MdnsOffDnscache; the policy value is documented by newer ADMX templates and older builds rely on the Dnscache value.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Zeroconf and .local discovery (some printers, casting and Apple-style device discovery) stops resolving; unicast DNS names are unaffected.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots. Hardening never restarts the service or reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Partial'; Note = 'Gap: the policy-path EnableMDNS value is not documented as honored on Windows 10; NameResolution.MdnsOffDnscache covers it. Unverified (no lab evidence).' }
+                Win11      = @{ Status = 'Supported'; Note = 'Documented for newer Windows 11 builds (24H2 and later); earlier builds rely on NameResolution.MdnsOffDnscache. Unverified (no lab evidence).' }
+                Server2016 = @{ Status = 'Partial'; Note = 'Gap: Server 2016 does not document the policy-path EnableMDNS value, and its client predates the Windows 10 1703 mDNS resolver; unverified (no lab evidence).' }
+                Server2019 = @{ Status = 'Partial'; Note = 'Gap: the policy-path EnableMDNS value is not documented as honored on Server 2019; NameResolution.MdnsOffDnscache covers it. Unverified (no lab evidence).' }
+                Server2022 = @{ Status = 'Partial'; Note = 'Gap: the policy-path EnableMDNS value is not documented as honored on Server 2022; NameResolution.MdnsOffDnscache covers it. Unverified (no lab evidence).' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Documented for Server 2025 ADMX; unverified (no lab evidence).' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'Enabled'
+        },
+        @{
+            Id              = 'NameResolution.MdnsOffDnscache'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters'
+            ValueName       = 'EnableMDNS'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Turns off the DNS Client mDNS resolver through its service parameter, the value honored by Windows 10 1703 and later and Server 2019 and later.'
+            SafetyRationale = 'Same exposure reduction as NameResolution.MdnsOffPolicy. Only .local and zeroconf discovery is affected; DNS-based scored services and operator access paths are untouched. Written through the registry policy bundle like the other service-parameter entries.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Zeroconf and .local discovery (some printers, casting and Apple-style device discovery) stops resolving; unicast DNS names are unaffected.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots. Hardening never restarts the service or reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored from Windows 10 1703 (the first release with the mDNS resolver). Unverified (no lab evidence).' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
+                Server2016 = @{ Status = 'Partial'; Note = 'Gap: Server 2016 is based on Windows 10 1607, which predates the mDNS resolver, so the value has no documented effect there; unverified (no lab evidence).' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored (1809 base). Unverified (no lab evidence).' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'Enabled'
+        },
+        @{
+            Id              = 'NameResolution.WpadAutoDetectOff'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp'
+            ValueName       = 'DisableWpad'
+            Type            = 'REG_DWORD'
+            Data            = 1
+            Effect          = 'Turns off WPAD proxy auto-discovery in WinHTTP (DisableWpad=1, the machine-wide value from Microsoft MS16-077 guidance), removing the rogue-proxy / WPAD-spoofing path.'
+            SafetyRationale = 'Machines that use a fixed or no proxy are unaffected. Scored services, SSH, RDP and WinRM do not depend on proxy auto-discovery. Covers WinHTTP callers (services, Windows Update); per-user Internet Explorer Automatically detect settings is a user hive value and is not changed here.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'Hosts that reach the network only through a proxy discovered by WPAD (WinHTTP callers such as Windows Update or a forwarder behind a proxy) lose auto-discovery and need an explicit proxy; hosts with direct internet or a configured proxy are unaffected.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. WinHTTP reads the value when a session starts, so already running processes may keep the old behavior until restarted. Hardening never restarts services or reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it from the CCDC v1 package. On domain members any other linked domain GPO that sets the same policy wins over local policy; this is a known open gap on the domain side (see candidates.md X6-X8).' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
+            Default         = 'Enabled'
+        }
+    )
+}

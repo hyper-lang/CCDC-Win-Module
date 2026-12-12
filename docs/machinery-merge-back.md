@@ -65,7 +65,7 @@ Delta note (re-snapshot): the accessor was re-copied from upstream, adopting the
 
 ## Machinery stubs (historical; replaced at merge)
 
-The four `Machinery*Stub.psd1` files were deleted at merge and the eight real catalog sections are installed. Tests that needed stub-like data use fixtures under `tests/fixtures` (not tracked) or `-AllowFixtureSections` with fixture folders. The text below describes the old stubs.
+The four `Machinery*Stub.psd1` files were deleted at merge and the nine real catalog sections are installed. Tests that needed stub-like data use fixtures under `tests/fixtures` (not tracked) or `-AllowFixtureSections` with fixture folders. The text below describes the old stubs.
 
 The source accessor returns RegistryPolicy backup names per schema section 5. The snapshot extends that behavior for SecurityTemplate `Registry Values` because schema section 11 requires typed live registry capture for those entries. The captured schema also requires non-`Untested` evidence references to identify completed result artifacts; machinery stubs use only `Untested` and do not claim approved policy evidence.
 

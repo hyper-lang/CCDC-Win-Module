@@ -7,7 +7,7 @@ nothing there was edited. Machinery state was re-read from its
 
 **Merge outcome (2026-12-12).** The catalog and machinery were merged into the canonical repo.
 The accessor now lives only at `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1`
-(not exported), the four `Machinery*Stub` files are gone, and the eight sections here are the
+(not exported), the four `Machinery*Stub` files are gone, and the nine sections here are the
 real data. Sections 1, 5, 6 to 9 below are the pre-merge observations, kept as history with
 inline notes where the merge changed the answer: the step-disposition divergences were
 resolved by recording the machinery's behavior (section 7.4), `RestoreSource` is a documentation
@@ -36,7 +36,7 @@ task 50 (native PS 5.1) in progress; 48, 49 and 52 blocked; 51, 17 and 18 backlo
 
 | Path | What it is |
 |---|---|
-| `WindowsHardening/Data/LocalCatalog/*.psd1` | 8 section files: CommonBaseline, CommonBaselineStrict, DefenderBaseline, FirewallBaseline, LsaProtection, RdpAccess, SmbAccess, WinRmAccess (38 entries: 37 RegistryPolicy, 1 SecurityTemplate) |
+| `WindowsHardening/Data/LocalCatalog/*.psd1` | 9 section files: CommonBaseline, CommonBaselineStrict, DefenderBaseline, FirewallBaseline, LsaProtection, NameResolution, RdpAccess, SmbAccess, WinRmAccess (42 entries: 41 RegistryPolicy, 1 SecurityTemplate) |
 | `WindowsHardening/Public/LocalCatalog/Get-LocalCatalog.ps1` | internal accessor and validator (four functions, not exported) |
 | `StepDisposition.psd1` (repo root, by design) | machine-readable disposition of the 15 frozen operations |
 | `docs/local-catalog/` | `SCHEMA.md` (contract), `CATALOG.md` (generated), `step-disposition.md`, `candidates.md`, `domain-gpo-reference.json`, this file |
@@ -182,7 +182,7 @@ records the contract it consumed. The current files differ:
 <!-- hashes -->
 | Source | Previous machinery snapshot | Current (merged) |
 |---|---|---|
-| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `355596607ef0c169c076f0105e6608b81ef7f07c891d8d55f9236879d943096c` |
+| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `f6c163f58cd54b1064a2281a8174c066068d803e292fe9a7d646a94681438742` |
 | `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `7f8d07eb9368afd28e473bfcf16adb5e24c7bd608c633f1690b3ec3c3aabc0ec` |
 
 Merge note (2026-12-12): machinery's snapshot was re-taken at merge time and
@@ -229,11 +229,11 @@ sibling is absent.
 Validated means a retained result with the real catalog, within the limits stated.
 
 - Catalog accepted by machinery's `Assert-LocalCatalogReady`: 8 sections, 38 entries,
-  valid (probe step `catalog-readiness`).
+  valid (probe step `catalog-readiness`; probe-time figures, the catalog has since grown to 9 sections, 42 entries with `NameResolution`, which the suites validate but the probe has not re-run).
 - `Select-LocalSection` over real data for Win10, Win11, Server2016/2019/2022/2025 with
   defaults, each opt-in, each access gate, and everything (probe `select ...` steps);
   e.g. Server2016 defaults select CommonBaseline, FirewallBaseline, SmbAccess with 14
-  entries.
+  entries (probe-time figure; `NameResolution` is default-on and adds 4 entries to default selections).
 - `Render-LocalPolicy` and `Get-LocalCatalogBackupKey` produce output for each of those
   selections (probe `render ...` and `backup-keys ...` steps).
 - Native PS 5.1 (srv2016, 14393.693) passes for machinery's own stub catalog:
@@ -322,7 +322,7 @@ machinery `docs/local-step-disposition.md` (read 2026-12-11) and `StepDispositio
 | RemoteManagement | direct+bulk | Bulk, opt-in (`Remove-RemoteManagement` never called) | **partial**: catalog's mandatory `-SkipSSH` rule is moot unless the function is called by hand; direct RDP write suppression is satisfied by not calling |
 | ZeroLogon | dropped | Direct, not wired (not called) | resolved: recorded as dropped (not wired), no `FirewallBaseline` mapping |
 | RemoveRdpUsers | dropped | Dropped (local path) | resolved: recorded as dropped (lockout risk) |
-| UnusedNetworkProtocols | dropped | Dropped (local path) | resolved: recorded as dropped |
+| UnusedNetworkProtocols | dropped+bulk | Dropped + Bulk (local path; IPv6/NetBIOS dropped, LLMNR/WPAD/mDNS via `NameResolution`) | resolved 2026-12-12: IPv6/NetBIOS recorded as dropped; LLMNR/WPAD/mDNS covered locally by the `NameResolution` bulk section; domain-side gap still open |
 | ExecutionPolicy | dropped | Dropped (local path) | resolved: recorded as dropped |
 | Firewall | direct | Direct with `-PreserveSsh` | agrees |
 | FirewallPorts | direct | Direct (port prompt, defaults kept on failure) | agrees |
@@ -340,7 +340,7 @@ Machinery `docs/local-step-disposition.md` lines 23, 26, 28, 31 and rows 5, 7, 1
 still record ZeroLogon as not wired and RemoveRdpUsers, UnusedNetworkProtocols and
 ExecutionPolicy as dropped, and `machinery-merge-back.md` keeps a "ZeroLogon divergence"
 section; `StepDisposition.psd1` is unchanged by the catalog loop. The
-LLMNR/WPAD/mDNS gap is carried identically on both sides.
+LLMNR/WPAD/mDNS gap was carried identically on both sides at closure; since 2026-12-12 the local path covers it through `NameResolution` and the domain-side gap is still open.
 
 ### 7.5 Domain precedence
 

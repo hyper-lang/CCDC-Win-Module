@@ -214,12 +214,21 @@ Excluded by default (OptIn at most, with the risk stated):
 Local policy runs on non-DC machines only; Domain Controllers are
 refused by the dispatcher, so no DC-only entries exist.
 
-## 8. Carried gap
+## 8. Name-resolution gap (local path resolved, domain side open)
 
-LLMNR, WPAD, and mDNS remain enabled (NetBIOS over TCP/IP is disabled
-by a direct step) unless the user directs a fix. This gap is carried
-explicitly in the 13-step disposition table and is not silently closed
-by the catalog.
+LLMNR, WPAD, and mDNS were never covered by frozen step 10 (which only
+handled IPv6 and NetBIOS over TCP/IP; both are still dropped from the
+local path). By user decision 2026-12-12 the local path now disables all
+three through the default-on `NameResolution` section (section 10): LLMNR
+(`EnableMulticast=0`), mDNS (`EnableMDNS=0` under the DNSClient policy key
+and under the Dnscache service parameters), and WPAD auto-discovery
+(`DisableWpad=1` under WinHTTP). The section is separate from
+`CommonBaseline` so it can be skipped on its own with
+`-SkipSection NameResolution`.
+
+**Still open on the domain side:** the CCDC v1 domain GPOs do not disable
+LLMNR, WPAD or mDNS, and that gap is not closed by the local catalog. It is
+recorded in `candidates.md` (X6-X8) and `step-disposition.md`.
 
 ## 9. Example section file (shape only)
 
@@ -318,9 +327,10 @@ choices below:
 |---|---|---|---|---|---|---|
 | `SmbAccess` | CCDC v1 Local SMB Access | CCDC v1 SMB Access (anonymous/Guest entries overlap this GPO; the two SMB signing entries overlap CCDC v1 Domain Common Baseline; SMB1/SMB2 overlap no domain GPO) | RegistryPolicy, SecurityTemplate | `None`, default on | 6 | `SmbAccess.Smb1Off` (SMB1=0), `SmbAccess.Smb2On` (SMB2=1), `SmbAccess.SigningEnable` (EnableSecuritySignature=1), `SmbAccess.SigningRequire` (RequireSecuritySignature=1), `SmbAccess.RestrictAnonymous` (Lsa RestrictAnonymous=1), `SmbAccess.RestrictAnonymousSam` (RestrictAnonymousSAM=1), `SmbAccess.EveryoneExcludesAnonymous` (EveryoneIncludesAnonymous=0), `SmbAccess.RestrictNullSessAccess` (RestrictNullSessAccess=1), `SmbAccess.GuestAccountDisabled` (Security Template System Access EnableGuestAccount=0; overlaps CCDC v1 SMB Access). These recorded default-on choices (the user accepted default-on despite High risk on `SigningRequire`, `RestrictAnonymous`, `RestrictAnonymousSam`, `EveryoneExcludesAnonymous`, `RestrictNullSessAccess`, `GuestAccountDisabled`; accepted risk, keep default-on) can break scored services that depend on non-signing SMB peers, anonymous enumeration/null sessions, or Guest; that conflicts with the general exclusion rule and remains explicit for user review. Preserve current decisions pending that review. An operator can skip the whole section, but the skip does not make the default safe. No reboot is forced. Stored Registry.pol/security-template data, live values, service activation after possible Server service restart, and demonstrated behavior are distinct; no runtime behavior is claimed without lab evidence. |
 | `CommonBaseline` | CCDC v1 Local Common Baseline | CCDC v1 Domain Common Baseline | RegistryPolicy | `None`, default on | 8 | `CommonBaseline.WDigestUseLogonCredentialOff` (WDigest UseLogonCredential=0), `CommonBaseline.WDigestNegotiateOff` (Negotiate=0), `CommonBaseline.LsaNoLMHash` (NoLMHash=1), `CommonBaseline.WorkstationPlainTextPasswordOff` (EnablePlainTextPassword=0), `CommonBaseline.WorkstationSigningEnable` (client EnableSecuritySignature=1), `CommonBaseline.NoAutoRebootWithLoggedOnUsers` (NoAutoRebootWithLoggedOnUsers=1). Six entries; OptIn rows go to separate `OptIn:*` sections. Mirrors the baseline's reviewed Accept-Default subset only; OptIn rows go to `OptIn:*` sections (tasks 18/19) |
+| `NameResolution` | CCDC v1 Local Name Resolution | None (no CCDC v1 domain GPO sets these values; the domain-side gap is still open) | RegistryPolicy | `None`, default on | New | `NameResolution.LlmnrOff` (DNSClient policy EnableMulticast=0), `NameResolution.MdnsOffPolicy` (DNSClient policy EnableMDNS=0), `NameResolution.MdnsOffDnscache` (Dnscache Parameters EnableMDNS=0), `NameResolution.WpadAutoDetectOff` (WinHttp DisableWpad=1). Candidates X6-X8, user decision 2026-12-12. Four entries, all default-on; LLMNR and WPAD carry Medium breakage risk (no High, so no accepted-risk exception is needed); no key is shared with another section; evidence Untested |
 | `CommonBaselineStrict` | CCDC v1 Local Common Baseline (Strict) | CCDC v1 Domain Common Baseline | RegistryPolicy | `OptIn:StrictAuth`, default off | New | `CommonBaselineStrict.SmbClientSigningRequired` (RequireSecuritySignature=1), `CommonBaselineStrict.LmCompatibilityLevel5` (LmCompatibilityLevel=5), `CommonBaselineStrict.NtlmMinClientSec128` and `CommonBaselineStrict.NtlmMinServerSec128` (537395200), `CommonBaselineStrict.RestrictRemoteSamAdminsOnly` (RestrictRemoteSAM SDDL), `CommonBaselineStrict.LdapClientIntegrityRequireSigning` (LDAPClientIntegrity=2). Candidates C6-C9, C11, C12 |
 | `LsaProtection` | CCDC v1 Local LSA Protection | CCDC v1 Domain Common Baseline | RegistryPolicy | `OptIn:LsaProtection`, default off | New | `LsaProtection.RunAsPplUnlocked` (RunAsPPL=2, unlocked; RequiresReboot true; Microsoft documents value 2 enforcement on Windows 11 22H2+. Its page lists Server 2016-2025 for the general feature but does not establish value 2 enforcement on those releases; those OS entries remain unapplied pending evidence; value 1 is not substituted because of UEFI-variable risk). Candidate C10 |
-| `DefenderBaseline` | CCDC v1 Local Defender Baseline | CCDC v1 Defender Baseline | RegistryPolicy | `OptIn:Defender`, default off | New | `DefenderBaseline.*` (13 entries, candidates D1-D13) under `Software\Policies\Microsoft\Windows Defender` (Real-Time Protection, Scan, Spynet, Exclusions, Signature Updates subkeys): RTP, behavior, IOAV, on-access and script scanning on; removable-drive, heuristics and archive scanning on; SpynetReporting=1 (domain value; module uses 2, flagged for the user); block at first sight; PUAProtection=1; DisableAutoExclusions=0; UpdateOnStartUp=1. D10/D11 Partial (unverified) on Server 2016. Policy keys pin these settings, so module Enable-Defender calls cannot change them while applied; with a third-party AV registered the machinery must warn (the module leaves RTP alone). No key is shared with another section |
+| `DefenderBaseline` | CCDC v1 Local Defender Baseline | CCDC v1 Defender Baseline | RegistryPolicy | `OptIn:Defender`, default off | New | `DefenderBaseline.*` (13 entries, candidates D1-D13) under `Software\Policies\Microsoft\Windows Defender` (Real-Time Protection, Scan, Spynet, Exclusions, Signature Updates subkeys): RTP, behavior, IOAV, on-access and script scanning on; removable-drive, heuristics and archive scanning on; SpynetReporting=2 (Advanced MAPS, matching the module; user decision 2026-12-12, the domain value is 1); block at first sight; PUAProtection=1; DisableAutoExclusions=0; UpdateOnStartUp=1. D10/D11 Partial (unverified) on Server 2016. Policy keys pin these settings, so module Enable-Defender calls cannot change them while applied; with a third-party AV registered the machinery must warn (the module leaves RTP alone). No key is shared with another section |
 | `RdpAccess` | CCDC v1 Local RDP Access | CCDC v1 RDP Access | RegistryPolicy | channel `RDP`, default off | 9 (RDP part) | `RdpAccess.DenyTsConnections` (fDenyTSConnections=1), `RdpAccess.NlaRequired` (UserAuthentication=1) |
 | `WinRmAccess` | CCDC v1 Local WinRM Access | CCDC v1 WinRM Access | RegistryPolicy | channel `WinRM`, default off | 9 (WinRM part) | `WinRmAccess.AllowAutoConfigOff` (AllowAutoConfig=0) |
 | `FirewallBaseline` | CCDC v1 Local Firewall Baseline | CCDC v1 Domain Firewall Baseline | Firewall (tag only) | `None`, no entries | 4 | none: firewall stays a direct mechanism with the SSH22 allow rule preserved; the section exists so the one-shot firewall export is tagged and restorable per section |
@@ -334,7 +344,7 @@ Entry names are the `<Name>` suffix the section data tasks (5-7) use;
 Frozen steps with no catalog entries (disposition table, task 11, states
 each): 1 Administrator password, 2 Remove admin users, 3 Zulu, VSS (no
 number), 5 ZeroLogon, 7 Remove RDP users, 10 Unused network protocols
-(NetBIOS/IPv6; LLMNR/WPAD/mDNS gap carried, section 8), 11 Splunk,
+(NetBIOS/IPv6 stay dropped; LLMNR/WPAD/mDNS are the separate `NameResolution` bulk section, section 8), 11 Splunk,
 12 CCDC users, 13 Execution policy are direct or shared-subfunction
 mechanisms, not bulk policy. Step 4 is `FirewallBaseline` (tag only).
 `Domain Audit`, SSH Access and the other
