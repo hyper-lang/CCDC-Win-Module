@@ -64,6 +64,27 @@ Exclusions are configured only through `Exclude files and paths from Attack Surf
 
 Use `Undo-DomainAsrGpo -BackupPath <path>` with the exact pre-hardening directory logged as `Pre-hardening domain GPO backup: <path>`. A `-WhatIf` pass previews actions. Existing ASR GPOs are restored from their GPO backup and domain/OU link inventory, including formerly unlinked GPOs; GPOs created by the run are unlinked from the domain and OUs and removed. Site links are restored from `AsrSiteLinks.json`, which is captured beside `DomainGpoLinks.json`; a legacy backup without site evidence is accepted only if no current ASR site link exists. On successful rollback, unrelated GPO links remain untouched. See [ASR coverage and operational limitations](ASR-COVERAGE.md) for the modes and server-version gaps.
 
+## Domain name resolution (LLMNR, WPAD, mDNS) - authored, not exported, not wired
+
+Status: **authored-but-unexported.** The specification is `Data/NameResolutionGpoSpec.psd1`; no `Backup-GPO` export exists in `Data/GpoBackups/DomainNameResolution` yet, so there are no backup-instance IDs to list. `Invoke-DomainHardening` does not import or link these GPOs (no switch, no progress label, no rollback function). Verification status: **Untested on Windows** until a lab-DC export and `Import-GPO` test run. This is the domain counterpart of the local `NameResolution` section (candidates X6-X8); the local path is separate and unchanged.
+
+| GPO | Values (all `REG_DWORD`) | OS scope |
+|---|---|---|
+| `CCDC v1 Name Resolution` | `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient` `EnableMulticast` = 0 (LLMNR off); `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp` `DisableWpad` = 1 (WPAD off) | All domain computers, no WMI filter |
+| `CCDC v1 Name Resolution mDNS` | `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient` `EnableMDNS` = 0; `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters` `EnableMDNS` = 0 | WMI filter `CCDC NameResolution - Not build 14393 (Server 2016)`: `SELECT * FROM Win32_OperatingSystem WHERE BuildNumber <> "14393"` |
+
+**Server 2016 exclusion.** Server 2016 (build 14393, the Windows 10 1607 base, which also matches Windows 10 1607 clients) has no mDNS resolver, so the mDNS values are in their own GPO behind the WMI filter and never reach those hosts. The module has no WMI-filter helper for this GPO; the audit GPOs use the same mechanism (a `Win32_OperatingSystem` query filter, created by `Set-CcdcAuditGpoWmiFilter` in `Link-DomainAdvancedAuditGpos.ps1`). `Backup-GPO` does not carry the filter, so it must be created and attached at link time (manual procedure below). Without the filter attached the mDNS GPO would reach Server 2016; the values would then be inert there, but the exclusion would not be enforced. LLMNR and WPAD are honored on Server 2016 and are not filtered.
+
+**Planned link placement.** Both GPOs at the domain root, enforced (like `CCDC v1 Defender Baseline` and the ASR GPO). Local policy of the matching `NameResolution` section is overridden by these on domain members (domain precedence); both set the same values.
+
+**Producing the export (lab DC, pending).** On a lab DC with the GroupPolicy module run `Tools/NameResolutionGpo/New-NameResolutionGpoBackups.ps1 -OutputPath <empty folder>`; it creates temporary unlinked GPOs from the spec, exports them with `Backup-GPO`, and removes them. Then run `Tools/NameResolutionGpo/Test-NameResolutionGpoBackups.ps1 -BackupPath <folder> -ImportTest` there, review the export, and place it in `Data/GpoBackups/DomainNameResolution`. The same script without `-ImportTest` runs the static checks on Linux and reports `PENDING` while no export exists. Record the resulting backup-instance IDs here at that point; do not hand-build `registry.pol`, `gpreport.xml` or `bkupInfo.xml`.
+
+**Manual link procedure (after a real export exists).** `Import-GPO -BackupGpoName '<name>' -Path <DomainNameResolution folder> -TargetName '<name>' -CreateIfNeeded` for each GPO; create the WMI filter (name and query above) in `CN=SOM,CN=WMIPolicy,CN=System` and attach it to the mDNS GPO; `New-GPLink -Enforced Yes` to the domain root for both. Prefer testing on one OU first.
+
+**Rollback.** Unlink and remove: `Remove-GPLink -Name '<name>' -Target <domain root DN>`, then `Remove-GPO` (and remove the WMI filter if no other GPO uses it). Only the `HKLM\SOFTWARE\Policies\...\DNSClient` values (`EnableMulticast`, policy-path `EnableMDNS`) are removed automatically when the GPO stops applying. `Dnscache\Parameters\EnableMDNS` and `WinHttp\DisableWpad` are outside the Policies hive and persist (tattoo) after the GPO is removed; to roll them back, delete or reset those two values on the hosts (or deploy a GPO that sets them to the desired value) before or after removing the GPO. The DNS Client and WinHTTP may keep the old behavior until the service restarts or the host reboots. Local `NameResolution` policy, if applied, remains.
+
+**Risks.** Same as the local section: LLMNR off (Medium: single-label names on networks with no working DNS), WPAD off (Medium: hosts that reach the network only through a WPAD-discovered proxy), mDNS off (Low: `.local`/zeroconf discovery).
+
 ## Source paths
 
 - Orchestration, prompts, default role ordering, and draft source parameters: `Public/Invoke-DomainHardening.ps1` (`Invoke-DomainHardening`).

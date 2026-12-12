@@ -25,7 +25,7 @@ the domain path also uses, called once, never copied; **Direct** = direct mechan
 | 7 | Remove RDP users | Dropped (local path) | `Remove-RDPUsers` is not called | n/a | Changing who may RDP can lock the operator out. Left to an explicit operator call. |
 | 8 | Mimikatz / WDigest | Bulk | `CommonBaseline` section (`UseLogonCredential=0`) | `-SkipSection CommonBaseline` | `Protect-Mimikatz` is not called, so there is no second writer. **Its read-only SeDebugPrivilege holder audit is lost** (recorded as a coverage shrink). RunAsPPL and other LSA settings are separate (`LsaProtection`). |
 | 9 | Remote management | Bulk, opt-in | `RdpAccess` / `WinRmAccess` sections, selected only by `-AccessRestriction RDP\|WinRM` | not selected unless asked | `Remove-RemoteManagement` is never called by the local path. If it is called by hand on a non-DC, SSH removal is refused (forced `-SkipSSH`). RemoteRegistry and Telnet side effects of that function are unconditional, so avoid it on scored machines. |
-| 10 | Unused network protocols | Dropped + Bulk (local path) | `Disable-UnusedNetworkProtocols` is not called (IPv6 and NetBIOS dropped); LLMNR, mDNS and WPAD are the separate `NameResolution` section | `-SkipSection NameResolution` | IPv6 and NetBIOS changes can break services and need per-box judgment. LLMNR, WPAD and mDNS were never part of this step; the default-on `NameResolution` section disables them for the local path (user decision 2026-12-12). **The gap is still open on the domain side: the CCDC v1 domain GPOs do not disable them.** |
+| 10 | Unused network protocols | Dropped + Bulk (local path) | `Disable-UnusedNetworkProtocols` is not called (IPv6 and NetBIOS dropped); LLMNR, mDNS and WPAD are the separate `NameResolution` section | `-SkipSection NameResolution` | IPv6 and NetBIOS changes can break services and need per-box judgment. LLMNR, WPAD and mDNS were never part of this step; the default-on `NameResolution` section disables them for the local path (user decision 2026-12-12). **Still open on the domain side (authored but unexported): the domain GPOs are specified (`Data/NameResolutionGpoSpec.psd1`) but have no Backup-GPO export or wiring, so the CCDC v1 domain GPOs do not disable them yet.** |
 | 11 | Splunk | Shared | `Install-Splunk` | `-SkipSplunk` | If the address prompt fails, only Splunk is skipped. |
 | 12 | CCDC users | Shared | `Create-CCDCUsers` | `-SkipPasswordChange` | Creates credentials and an admin account. |
 | 13 | Execution policy | Dropped (local path) | `Set-RestrictedExecutionPolicy` is not called | n/a | Restricted can stop the operator's own scripts. It is not a catalog entry. |
@@ -37,7 +37,8 @@ the domain path also uses, called once, never copied; **Direct** = direct mechan
   DC-only auditing are added here.
 - NetBIOS-over-TCP/IP and IPv6 disabling (frozen step 10) stay a direct step and are not applied now. LLMNR, WPAD and
   mDNS are disabled on the local path by the default-on `NameResolution` section (user decision 2026-12-12); that
-  gap is still open on the domain side, where the CCDC v1 domain GPOs do not disable them.
+  domain side is still open (authored but unexported, `Data/NameResolutionGpoSpec.psd1`; no export, wiring or import test yet), so the
+  CCDC v1 domain GPOs do not disable them yet.
 - Defender settings are not applied by any direct mechanism; they come only from the `DefenderBaseline`
   catalog section, which follows the same gate and OS-support rules as every other section.
 
