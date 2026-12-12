@@ -289,7 +289,11 @@ function Test-LocalCatalogData {
             # Nested objects.
             $br = $e.BreakageRisk
             $riskHigh = $false
-            if ($br -is [hashtable] -and $br.Level -cin 'Low', 'Medium', 'High' -and (Test-LocalCatalogText $br.Text)) { $riskHigh = ($br.Level -ceq 'High') }
+            if ($br -is [hashtable] -and $br.Level -cin 'Low', 'Medium', 'High' -and (Test-LocalCatalogText $br.Text)) {
+                $riskHigh = ($br.Level -ceq 'High')
+                # Explicit recorded exception: a High-risk entry may stay default-on only when the user accepted that risk.
+                if ($riskHigh -and $br.AcceptedDefaultOn -eq $true -and $br.Text -match 'Accepted risk, keep default-on') { $riskHigh = $false }
+            }
             else { $errors.Add("$ew : BreakageRisk must be @{ Level = Low/Medium/High; Text = '...' }") }
             $rr = $e.RequiresReboot
             $reboot = $false

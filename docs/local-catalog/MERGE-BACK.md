@@ -182,8 +182,8 @@ records the contract it consumed. The current files differ:
 <!-- hashes -->
 | Source | Previous machinery snapshot | Current (merged) |
 |---|---|---|
-| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `461b13732a8a44d812d11715cd031005b529788fbea660983649f60a5597400d` |
-| `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `d7a727171cd86273f9d0245cf41d2548086408e0daba4f2b82b8cbd829844ed5` |
+| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `355596607ef0c169c076f0105e6608b81ef7f07c891d8d55f9236879d943096c` |
+| `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `7f8d07eb9368afd28e473bfcf16adb5e24c7bd608c633f1690b3ec3c3aabc0ec` |
 
 Merge note (2026-12-12): machinery's snapshot was re-taken at merge time and
 `docs/machinery-merge-back.md` now records the current hashes above. SCHEMA.md changed since the
@@ -288,7 +288,7 @@ acts on whole sections via `Gate` and `DefaultEnabled`: `None` follows `DefaultE
 `-AccessRestriction <channel>`. Machinery implements this in `Select-LocalSection`
 (precedence: skip beats selection beats default; `-NoPrompt` never enables an access
 gate). A risky entry is therefore isolated in its own opt-in section, not flagged inside a
-default one. Note `SmbAccess.GuestAccountDisabled` (Medium risk) sits in a default-on
+default one. Note `SmbAccess.GuestAccountDisabled` (High risk, accepted: keep default-on) sits in a default-on
 section; it is skipped only with `-SkipSection SmbAccess`.
 
 ### 7.2 Explicit RDP and WinRM selection

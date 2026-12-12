@@ -94,7 +94,7 @@
             Data            = 1
             Effect          = 'Requires SMB message signing on the SMB server, which blocks SMB relay attacks.'
             SafetyRationale = 'Recorded decision: stays Default Enabled in this Gate None section, with a whole-section skip available. This default has a known compatibility risk and conflicts with the general exclusion of settings that can break scored services; retain the recorded choice for explicit user review, not as proof that scoring clients are unaffected. Microsoft documents that a peer requiring signing cannot connect to a peer that does not support or require it. This does not change SSH, RDP or WinRM. Source: https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'Any client or scored probe that cannot negotiate SMB signing can be refused; test scored SMB services before applying. The recorded default remains subject to user review.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'Any client or scored probe that cannot negotiate SMB signing can be refused; test scored SMB services before applying. The recorded default remains subject to user review. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'No reboot is forced. Microsoft registry-change guidance calls for restarting the Server service before signing changes are active; the module Mitigate-EternalBlue step only recommends a restart. Hardening never restarts the service or reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = '' }
@@ -118,7 +118,7 @@
             Data            = 1
             Effect          = 'Blocks anonymous (null session) enumeration of SAM accounts and shares.'
             SafetyRationale = 'Recorded default-on decision retained for user review. This can break a scored workflow that depends on anonymous SAM/share enumeration, so it conflicts with the general default exclusion for scored-service breakage. Authenticated access and SSH/RDP/WinRM are not directly changed. Check dependencies before applying or skip the section.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'Legacy inventory, trust, or scored-service workflows that enumerate shares or accounts anonymously can fail; inspect the competition service requirements before applying.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'Legacy inventory, trust, or scored-service workflows that enumerate shares or accounts anonymously can fail; inspect the competition service requirements before applying. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'Not forced. Hardening never reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = '' }
@@ -142,7 +142,7 @@
             Data            = 1
             Effect          = 'Blocks anonymous enumeration of SAM accounts.'
             SafetyRationale = 'Recorded default-on decision retained for user review. Although this is the OS default, pinning it can break a scored workflow that depends on anonymous SAM enumeration; this conflicts with the general default exclusion for scored-service breakage. Check dependencies before applying or skip the section.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'Anonymous account enumeration by legacy inventory or scored-service tooling is refused.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'Anonymous account enumeration by legacy inventory or scored-service tooling is refused. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'Not forced. Hardening never reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = 'Default is already 1.' }
@@ -166,7 +166,7 @@
             Data            = 0
             Effect          = 'Keeps the anonymous user out of the Everyone group, so Everyone ACLs do not grant anonymous access.'
             SafetyRationale = 'Recorded default-on decision retained for user review. This is the OS default, but a scored share or service relying on anonymous access through Everyone can fail; this conflicts with the general default exclusion for scored-service breakage. Check dependencies before applying or skip the section.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'A scored share or service that depends on anonymous access via Everyone stops working for unauthenticated clients.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'A scored share or service that depends on anonymous access via Everyone stops working for unauthenticated clients. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'Not forced. Hardening never reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = 'Default is already 0.' }
@@ -190,7 +190,7 @@
             Data            = 1
             Effect          = 'Restricts null-session (anonymous) access to named pipes and shares on the SMB server.'
             SafetyRationale = 'Recorded default-on decision retained for user review. Value 1 is the OS default, but a scored share or service that depends on null-session access can fail; this conflicts with the general default exclusion for scored-service breakage. Check dependencies before applying or skip the section. Authenticated SMB, SSH, RDP and WinRM are not directly changed.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'Anonymous clients lose access to named pipes and shares exposed via null session; a scored share that relies on it can break. The recorded default remains subject to user review.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'Anonymous clients lose access to named pipes and shares exposed via null session; a scored share that relies on it can break. The recorded default remains subject to user review. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'No reboot is forced. Microsoft documentation does not establish the activation timing of this specific restriction after policy import; live values and runtime behavior are Untested. Hardening never restarts services or reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = 'Default is already 1.' }
@@ -214,7 +214,7 @@
             RestoreSource   = 'LGPO /b security-template backup: System Access\EnableGuestAccount'
             Effect          = 'Disables the built-in Guest account through the local security template.'
             SafetyRationale = 'Recorded default-on decision retained for user review. Microsoft recommends disabling guest SMB access where it is not already disabled by default, but that guidance concerns SMB guest logons and is not the same setting as this local built-in Guest account control. This changes only Guest, not Administrator or operator accounts, but can break a scored workflow that explicitly depends on Guest; verify dependencies before applying or skip the section.'
-            BreakageRisk    = @{ Level = 'Medium'; Text = 'A scored service or workflow explicitly using the built-in Guest account can fail; default OS state and runtime behavior have not been verified in this catalog.' }
+            BreakageRisk    = @{ Level = 'High'; AcceptedDefaultOn = $true; Text = 'A scored service or workflow explicitly using the built-in Guest account can fail; default OS state and runtime behavior have not been verified in this catalog. Accepted risk, keep default-on: the user accepted default-on for this entry despite its high breakage risk.' }
             RequiresReboot  = @{ Value = $false; Note = 'No reboot is forced. Security-template readback can confirm the stored setting, but activation timing and Guest-dependent runtime behavior are Untested. Hardening never reboots the machine.' }
             OsSupport       = @{
                 Win10      = @{ Status = 'Supported'; Note = '' }
