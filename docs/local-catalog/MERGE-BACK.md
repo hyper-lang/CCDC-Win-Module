@@ -182,8 +182,10 @@ records the contract it consumed. The current files differ:
 <!-- hashes -->
 | Source | Previous machinery snapshot | Current (merged) |
 |---|---|---|
-| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `f6c163f58cd54b1064a2281a8174c066068d803e292fe9a7d646a94681438742` |
+| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | ``0c9e81bf2e3930de871b12ccdc38a5fae29852fe33c9d63c8fe9f55337d4453a` |
 | `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `7f8d07eb9368afd28e473bfcf16adb5e24c7bd608c633f1690b3ec3c3aabc0ec` |
+
+Update 2026-12-12: SCHEMA.md changed again (NameResolution domain counterpart folded into `CCDC v1 Domain Common Baseline`; section 8 and the section 10 table updated); its current hash above is refreshed, the accessor is unchanged.
 
 Merge note (2026-12-12): machinery's snapshot was re-taken at merge time and
 `docs/machinery-merge-back.md` now records the current hashes above. SCHEMA.md changed since the
@@ -340,7 +342,7 @@ Machinery `docs/local-step-disposition.md` lines 23, 26, 28, 31 and rows 5, 7, 1
 still record ZeroLogon as not wired and RemoveRdpUsers, UnusedNetworkProtocols and
 ExecutionPolicy as dropped, and `machinery-merge-back.md` keeps a "ZeroLogon divergence"
 section; `StepDisposition.psd1` is unchanged by the catalog loop. The
-LLMNR/WPAD/mDNS gap was carried identically on both sides at closure; since 2026-12-12 the local path covers it through `NameResolution` and the domain-side gap is still open.
+LLMNR/WPAD/mDNS gap was carried identically on both sides at closure; since 2026-12-12 the local path covers it through `NameResolution` and the domain-side gap is still open. Update 2026-12-12: the domain-side gap is now closed; the four values were folded into `CCDC v1 Domain Common Baseline` (option (i)); see GPO-CATALOG.md.
 
 ### 7.5 Domain precedence
 

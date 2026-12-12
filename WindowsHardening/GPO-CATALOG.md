@@ -14,7 +14,7 @@ The current draft manifest lists all 24 required Windows-exported backup policie
 
 | Draft policy | Intended use | Runtime edits / scope |
 |---|---|---|
-| `CCDC v1 Domain Common Baseline` | Common domain baseline | Static FIPS, password-age, and privilege-right settings are in the backup, as are the four name-resolution values (LLMNR, WPAD and both mDNS values; see [Domain name resolution](#domain-name-resolution-llmnr-wpad-mdns---folded-into-the-common-baseline)); linked to the domain root. |
+| `CCDC v1 Domain Common Baseline` | Common domain baseline | Static registry-policy values only (55 values in `registry.pol`): FIPS algorithm policy (`Enabled`=0), LSA restrictions incl. `NoLMHash`, UAC incl. `EnableLUA`, WDigest, SMB signing, Netlogon secure channel, plus the four name-resolution values (LLMNR, WPAD and both mDNS values; see [Domain name resolution](#domain-name-resolution-llmnr-wpad-mdns---folded-into-the-common-baseline)); `GptTmpl.inf` carries no security-template settings (no password-age, no privilege rights, removed on purpose; a leftover `GptTmpl.inf.backup` file in the export still lists `SeAuditPrivilege` but is not the live template); linked to the domain root. |
 | `CCDC v1 Domain Controller Baseline` | DC firewall and LDAP baseline | Static LDAP, Kerberos, and replication settings are in the backup; linked to DC-containing OUs and filtered to Domain Controllers. |
 | `CCDC v1 Domain Firewall Baseline` | Domain firewall defaults and core rules | Static NTP and management rules are in the backup; broad web egress cleanup remains a runtime compatibility step. Local rule merging is disabled, so exceptions must also be GPO-backed. |
 | `CCDC v1 Defender Baseline` | Defender settings | Linked according to the draft baseline design. |
