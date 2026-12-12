@@ -1,0 +1,340 @@
+@{
+    # Opt-in local Defender policy keys (candidates D1-D13, task 19). Mirrors CCDC v1 Defender Baseline as local policy.
+    # Policy keys pin these settings: the module Enable-Defender Set-MpPreference calls can no longer change them while
+    # the section is applied. Not frozen-step coverage (FrozenSteps New). ASR, Network Protection and Controlled Folder
+    # Access (D15, D16) are held or excluded; see docs/local-catalog/candidates.md.
+    Id                = 'DefenderBaseline'
+    DisplayName       = 'CCDC v1 Local Defender Baseline'
+    Title             = 'Defender Baseline'
+    Description       = 'Opt-in Defender policy keys: real-time, behavior, IOAV, on-access and script scanning on; heuristics, archive and removable-drive scanning on; MAPS Basic; block at first sight; PUA protection; automatic server-role exclusions kept; update signatures on startup.'
+    Purpose           = 'Policy-key equivalent of the module Enable-Defender preference calls, mirroring the CCDC v1 Defender Baseline GPO subset that is safe to review per entry. Gives standalone machines the same Defender posture as domain members.'
+    DomainCounterpart = @('CCDC v1 Defender Baseline')
+    FrozenSteps       = 'New'
+    Channels          = @('RegistryPolicy')
+    Gate              = 'OptIn:Defender'
+    DefaultEnabled    = $false
+    ApplySemantics    = 'Opt-in switch Defender, default off: applied only when the operator passes Defender. The policy keys pin these settings, so the module Enable-Defender Set-MpPreference calls can no longer change them while the section is applied (Enable-Defender reports them as policy-managed). With a third-party AV registered the module leaves real-time and behavior monitoring alone; the machinery must warn before pinning them on. Precedence: on domain members the CCDC v1 Defender Baseline GPO wins over local policy.'
+    Verification      = 'Read-only: LGPO /parse of the machine policy plus registry reads of each value under the Defender policy keys. Reports NoEvidence where the read cannot run; never mutates and never downloads.'
+    BackupKeys        = @(
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender',
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection',
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Scan',
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet',
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions',
+        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Signature Updates'
+    )
+    Entries           = @(
+        @{
+            Id              = 'DefenderBaseline.RtpDisableRealtimeMonitoring'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection'
+            ValueName       = 'DisableRealtimeMonitoring'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins Defender real-time monitoring on (DisableRealtimeMonitoring=0), so it cannot be switched off from the UI or Set-MpPreference.'
+            SafetyRationale = 'OptIn only. Real-time protection pins Defender RTP on, so the module Enable-Defender call can no longer change it while this section is applied. With a third-party AV registered the module leaves RTP alone; the machinery must warn that this entry would force Defender RTP on next to the other AV. Local SSH, RDP and WinRM are unaffected.'
+            BreakageRisk    = @{ Level = 'High'; Text = 'Real-time scanning can quarantine scored web content, scripts or service binaries it flags, and adds CPU and disk load on small scored boxes.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.RtpDisableBehaviorMonitoring'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection'
+            ValueName       = 'DisableBehaviorMonitoring'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins Defender behavior monitoring on.'
+            SafetyRationale = 'OptIn only. Same class as real-time monitoring: it pins a setting the module sets through Set-MpPreference, and with a third-party AV registered the module leaves behavior monitoring alone, so the machinery must warn. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'Adds CPU load and can flag legitimate admin tooling as suspicious behavior.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.RtpDisableIoavProtection'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection'
+            ValueName       = 'DisableIOAVProtection'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins scanning of downloaded files and attachments on.'
+            SafetyRationale = 'OptIn only. Scans files as they are downloaded or opened from attachments; the module also enables this through Set-MpPreference. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'A downloaded file that Defender flags is blocked or quarantined, which can remove a scored-service payload or an operator tool.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.RtpDisableOnAccessProtection'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection'
+            ValueName       = 'DisableOnAccessProtection'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins on-access file scanning on.'
+            SafetyRationale = 'OptIn only. Same class as real-time monitoring (D1). Third-party AV warning applies: Defender on-access scanning next to another AV can duplicate scanning and slow file I/O. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'High'; Text = 'On-access scanning can quarantine scored content and slow disk-heavy scored services.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.RtpDisableScriptScanning'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection'
+            ValueName       = 'DisableScriptScanning'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins AMSI script scanning on.'
+            SafetyRationale = 'OptIn only. Script scanning can block PowerShell or script tools that Defender flags as malicious, including operator utilities, so it is a deliberate switch. SSH, RDP and WinRM transport themselves are unaffected.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'Operator PowerShell tools or scored-service scripts that match Defender signatures are blocked at run time.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.ScanDisableRemovableDriveScanning'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Scan'
+            ValueName       = 'DisableRemovableDriveScanning'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins scanning of removable drives (USB media) on during full scans.'
+            SafetyRationale = 'OptIn only (section opt-in). Low risk: only affects scans that include removable media. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Full scans take longer when removable media is attached; otherwise no effect.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.ScanDisableHeuristics'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Scan'
+            ValueName       = 'DisableHeuristics'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins Defender heuristic detection on.'
+            SafetyRationale = 'OptIn only. Heuristics raise detection coverage but also the false-positive rate, which can quarantine scored files or operator tools. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'Higher false-positive rate: a scored service binary or script can be quarantined by a heuristic match.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.ScanDisableArchiveScanning'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Scan'
+            ValueName       = 'DisableArchiveScanning'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins scanning inside archive files (zip, cab) on.'
+            SafetyRationale = 'OptIn only (section opt-in). The module Enable-Defender sets this same preference through Set-MpPreference; it is not in the domain Defender baseline, so no domain GPO sets it. Operator access paths are unaffected.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Scans of large archives take longer and can add disk and CPU load.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No domain GPO in this repo sets this value, so there is no precedence conflict. On domain members a domain GPO or a non-CCDC policy could still set it and would win over local policy.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.SpynetReportingBasic'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet'
+            ValueName       = 'SpynetReporting'
+            Type            = 'REG_DWORD'
+            Data            = 1
+            Effect          = 'Sets Microsoft MAPS cloud reporting to Basic (1).'
+            SafetyRationale = 'OptIn only. MISMATCH FLAGGED FOR THE USER: this entry mirrors the domain Defender Baseline value 1 (Basic MAPS), while the module Enable-Defender sets MAPSReporting Advanced (2). When this section is applied the policy pins 1, so the module cannot raise it to Advanced; the module itself notes policy values 0 or 1 pin MAPS below Advanced. Needs internet for cloud lookups and is harmless offline.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'Cloud protection is Basic instead of Advanced. Offline hosts see no change.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.SpynetDisableBlockAtFirstSeen'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet'
+            ValueName       = 'DisableBlockAtFirstSeen'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Pins block-at-first-sight (cloud-delivered blocking of new files) on.'
+            SafetyRationale = 'OptIn only. Needs MAPS cloud reporting; block-at-first-sight can hold a never-seen file while the cloud verdict returns, which can delay or block a scored payload. Server 2016 support is Partial and unverified.'
+            BreakageRisk    = @{ Level = 'Medium'; Text = 'New or rare files can be blocked or delayed pending a cloud verdict.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Partial'; Note = 'Gap: the Server 2016 inbox Defender may not honor this policy value; support is unverified (no lab evidence).' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.PuaProtectionEnabled'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender'
+            ValueName       = 'PUAProtection'
+            Type            = 'REG_DWORD'
+            Data            = 1
+            Effect          = 'Blocks potentially unwanted applications (PUA protection Enabled, value 1).'
+            SafetyRationale = 'OptIn only. PUA blocking can block admin and security tools the operators use. The module uses Enabled (Enforced mode) or AuditMode (Audit, the default); this entry pins the blocking value 1, so it is stricter than the module default. No domain GPO sets it. Server 2016 support is Partial and unverified.'
+            BreakageRisk    = @{ Level = 'High'; Text = 'Legitimate admin tools, key generators and bundled installers that Defender classes as PUA are blocked or removed.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Partial'; Note = 'Gap: the Server 2016 inbox Defender may not honor this policy value; support is unverified (no lab evidence).' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No domain GPO in this repo sets this value, so there is no precedence conflict. On domain members a domain GPO or a non-CCDC policy could still set it and would win over local policy.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.ExclusionsKeepAutoExclusions'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions'
+            ValueName       = 'DisableAutoExclusions'
+            Type            = 'REG_DWORD'
+            Data            = 0
+            Effect          = 'Keeps the automatic server-role exclusions on (DisableAutoExclusions=0).'
+            SafetyRationale = 'OptIn only (section opt-in). Keeping the built-in role exclusions protects scored-service performance and avoids Defender scanning database and log paths. Mirrors the domain value.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'None expected; this is the Defender default.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
+            Default         = 'OptIn'
+        }
+        @{
+            Id              = 'DefenderBaseline.SignatureUpdateOnStartup'
+            Channel         = 'RegistryPolicy'
+            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Signature Updates'
+            ValueName       = 'UpdateOnStartUp'
+            Type            = 'REG_DWORD'
+            Data            = 1
+            Effect          = 'Checks for Defender signature updates at startup.'
+            SafetyRationale = 'OptIn only (section opt-in). Only triggers an update check at boot; does not require internet to succeed.'
+            BreakageRisk    = @{ Level = 'Low'; Text = 'None expected; a failed update check at startup is harmless.' }
+            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
+            OsSupport       = @{
+                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
+                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
+            }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
+            Default         = 'OptIn'
+        }
+    )
+}

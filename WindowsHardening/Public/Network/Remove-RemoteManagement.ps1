@@ -242,6 +242,11 @@
         }
 
         # -- 4. SSH (OpenSSH Server) -----------------------------------------
+        # Local (non-DC) hardening keeps SSH: the operator's access path is never removed there.
+        if (-not $SkipSSH -and $State.Context.OS -and $State.Context.OS.PSObject.Properties['IsDomainController'] -and -not [bool]$State.Context.OS.IsDomainController) {
+            Write-Status -Level Warning -Tag SSH "Not a domain controller: SSH removal is refused and treated as -SkipSSH" -LogMessage "Remove-RemoteManagement: SSH removal refused on non-DC; forced SkipSSH" -State $State
+            $SkipSSH = [switch]$true
+        }
         if (-not $SkipSSH) {
             Write-Host ""
             Write-Status -Tag SSH "Checking for OpenSSH Server..." -State $State

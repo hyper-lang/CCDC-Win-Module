@@ -2,14 +2,17 @@
 
 <#
 .SYNOPSIS
-    Configures Windows Firewall with mandatory Deny All Inbound rule and optional port allowances.
+    Configures Windows Firewall: default inbound Block plus Allow rules for chosen ports.
 
 .DESCRIPTION
-    This function consolidates all firewall configuration logic. It always creates a high-priority
-    "Deny All Inbound" rule for security. It then handles three scenarios:
+    This function consolidates all firewall configuration logic. It enables every profile,
+    disables all pre-existing rules, and sets DefaultInboundAction to Block. There is no
+    "Deny All" rule and no rule priority: Windows Firewall has no priorities. Inbound traffic
+    is allowed only when an enabled Allow rule matches it, and an enabled Block rule that
+    matches always wins over an Allow rule. It then handles three scenarios:
 
     - -FirewallPorts given: allows exactly those ports (no prompts).
-    - -NonInteractive without ports: Deny All only for Local; common AD/DC ports for AD.
+    - -NonInteractive without ports: default Block only for Local; common AD/DC ports for AD.
     - Neither: prompts for ports and confirmation.
 
     -AdditionalPorts are added on top of whichever set was chosen.
@@ -31,7 +34,7 @@
     the prompt - e.g. a database or web port the box is known to need.
 
 .PARAMETER NonInteractive
-    Never prompt (used by Invoke-WindowsHardening), unless -Prompt is also given.
+    Never prompt (used by Invoke-LocalHardening), unless -Prompt is also given.
 
 .PARAMETER Prompt
     Keep the default ports (or -FirewallPorts), then ask for any additional ports to allow.
@@ -42,6 +45,23 @@
     (WinRM-HTTP) after all existing rules are disabled, so a remote session
     applying this over WinRM does not lock itself out. The later port-rule loop
     skips both to avoid duplicates.
+
+.PARAMETER BackupPath
+    Path of an already-exported firewall policy (.wfw), such as the mandatory one-shot export
+    from New-LocalHardeningBackup. When given, this function does not write its own fwback
+    file; the file must exist and be non-empty or the step fails before changing anything.
+
+.PARAMETER PreserveSsh
+    Local-path option. Before enabling profiles, disabling rules, or setting DefaultInboundAction
+    Block, establishes and verifies an inbound TCP 22 allow rule (plus -ManagementPorts) and
+    excludes those rules from the disable-all phase, so access never lapses. Fails before any
+    restriction if SSH cannot be assured: a domain policy that forbids merging local rules
+    (AllowLocalFirewallRules False), or an enabled Block rule for TCP 22 that cannot be removed
+    (any non-local one). Re-verified after the restrictions are applied.
+
+.PARAMETER ManagementPorts
+    With -PreserveSsh only: remote-access ports kept open in addition to TCP 22. Defaults to
+    RDP 3389 and WinRM 5985/5986. Pass an empty array to keep only SSH.
 #>
 function Set-FirewallConfiguration {
     [CmdletBinding()]
@@ -55,6 +75,12 @@ function Set-FirewallConfiguration {
         [switch]$Prompt,
 
         [switch]$PreserveManagementPort
+    ,
+        [string]$BackupPath
+    ,
+        [switch]$PreserveSsh
+    ,
+        [int[]]$ManagementPorts = @(3389, 5985, 5986)
     ,
         [object]$State = $null
     ,
@@ -77,7 +103,7 @@ function Set-FirewallConfiguration {
                 $portsToAllow = $FirewallPorts
                 Write-Status "Using firewall ports from parameter: $($portsToAllow -join ', ')" -State $State
             }
-            # Non-interactive without ports: AD ports on a DC, Deny All only on a local machine
+            # Non-interactive without ports: AD ports on a DC; on a local machine only the Deny All Inbound rule (SSH 22 and management-port allows are still added when -PreserveSsh is set)
             elseif ($NonInteractive -or $Prompt) {
                 if ($isDC) {
                     $portsToAllow = $commonADorDC
@@ -149,6 +175,13 @@ function Set-FirewallConfiguration {
                 Write-Status "Additional ports: $($extraPorts -join ', ')" -LogMessage "Additional firewall ports: $($extraPorts -join ', ')" -State $State
             }
 
+            if ($BackupPath) {
+                # Local path: the mandatory one-shot export already exists; reuse it, never write another.
+                if (-not (Test-Path -LiteralPath $BackupPath -PathType Leaf) -or (Get-Item -LiteralPath $BackupPath).Length -eq 0) {
+                    throw "Firewall backup '$BackupPath' is missing or empty; refusing to change the firewall without it."
+                }
+                Write-Status "Reusing one-shot firewall backup $BackupPath" -State $State
+            } else {
             # Back up the current policy. One file per run, so re-running never overwrites the
             # original pre-hardening backup. netsh reports failure only through its exit code.
             $FirewallBackupPath = Join-Path $State.Context.LogPath "fwback_$(Get-Date -Format 'yyyyMMdd_HHmmss').wfw"
@@ -159,16 +192,35 @@ function Set-FirewallConfiguration {
             } else {
                 Write-Status -Level Warning "Firewall backup failed (continuing): $(($netshOutput | Out-String).Trim())" -State $State
             }
+            }
+
+            # Local path: establish and verify SSH (and the default management ports) BEFORE any
+            # restriction, and keep those rules out of the disable-all phase below.
+            $keepRuleNames = @()
+            $preservedPorts = @()
+            if ($PreserveSsh) {
+                $preservedPorts = @(@(22) + @($ManagementPorts) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+                Assert-FirewallLocalRulesMergeable
+                foreach ($p in $preservedPorts) { $null = Set-FirewallAllowRule -Port $p -Protocol TCP }
+                Confirm-FirewallSshAllowRule -State $State
+                $keepRuleNames = @($preservedPorts | ForEach-Object { "Allow TCP $_" })
+                Write-Status -Level Success "SSH (TCP 22) allow rule established and verified before restricting the firewall; preserved TCP ports: $($preservedPorts -join ', ')" -State $State
+            }
 
             # Enable the firewall profiles and disable all pre-existing inbound and outbound rules
             Set-NetFirewallProfile -All -Enabled True
 
             # Disable ALL rules (including any pre-existing ones). This must run BEFORE the
             # management-port Allow rules are created below, otherwise it would disable them
-            # and a remote WinRM session applying this would lock itself out.
-            Get-NetFirewallRule | Disable-NetFirewallRule
+            # and a remote WinRM session applying this would lock itself out. With -PreserveSsh
+            # the rules established above are excluded, so access never lapses.
+            if ($PreserveSsh) {
+                Get-NetFirewallRule | Where-Object { $keepRuleNames -notcontains $_.DisplayName } | Disable-NetFirewallRule
+            } else {
+                Get-NetFirewallRule | Disable-NetFirewallRule
+            }
 
-            # Create a new firewall rule to block all inbound traffic and allow outbound traffic
+            # Default inbound action Block (anything without an enabled Allow rule is dropped); outbound stays Allow
             Set-NetFirewallProfile -All -DefaultInboundAction Block -DefaultOutboundAction Allow
 
             # Keep WinRM (5985 HTTP, 5986 HTTPS) reachable when hardening over a remote session.
@@ -179,12 +231,16 @@ function Set-FirewallConfiguration {
                 Write-Status -Level Success "Added TCP inbound rules for port 5985 (WinRM-HTTP, preserved management port)" -LogOnly -State $State
             }
 
-            # If ports are specified, create Allow rules for them (with higher priority than Deny All so they're evaluated first)
+            # If ports are specified, create Allow rules for them (an enabled Allow rule admits matching traffic despite DefaultInboundAction Block)
             if ($portsToAllow.Count -gt 0) {
                 Write-Status "Creating Allow rules for specified ports..." -State $State
                 foreach ($port in $portsToAllow) {
                     # Skip the preserved management ports - their Allow rules were already created above.
                     if ($PreserveManagementPort -and ($port -eq 5986 -or $port -eq 5985)) {
+                        continue
+                    }
+                    # -PreserveSsh already created and verified these before restricting.
+                    if ($preservedPorts -contains $port) {
                         continue
                     }
 
@@ -226,6 +282,11 @@ function Set-FirewallConfiguration {
                 }
             }
 
+            if ($PreserveSsh) {
+                # Final proof after profiles, rule disabling and DefaultInboundAction Block took effect.
+                Confirm-FirewallSshAllowRule -State $State -VerifyOnly
+            }
+
             Write-Status -Level Success "Firewall configured successfully" -LogMessage "Firewall configuration completed" -State $State
         } catch {
             if ($_.Exception -isnot [System.OperationCanceledException]) {
@@ -234,4 +295,71 @@ function Set-FirewallConfiguration {
             throw
         }
     }
+}
+
+# Local-path helpers for -PreserveSsh (not exported; see Set-FirewallConfiguration).
+
+# Throws when a domain policy forbids merging local firewall rules, because local Allow rules
+# (including SSH) would then be ignored. Checked on every profile (fail closed).
+function Assert-FirewallLocalRulesMergeable {
+    [CmdletBinding()]
+    param()
+    $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)
+    $noMerge = @($profiles | Where-Object { "$($_.AllowLocalFirewallRules)" -eq 'False' } | ForEach-Object { "$($_.Name)" })
+    if ($noMerge.Count -gt 0) {
+        throw "Domain policy sets AllowLocalFirewallRules to False on profile(s) $($noMerge -join ', '); a local TCP 22 allow rule would be ignored, so SSH access cannot be assured. Firewall left unrestricted."
+    }
+}
+
+# Enabled inbound Block rules in the effective policy that match the protocol/port.
+function Get-FirewallBlockingRules {
+    [CmdletBinding()]
+    param([int]$Port, [string]$Protocol = 'TCP')
+    @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Action Block -Enabled True -ErrorAction Ignore |
+        Where-Object {
+            $filter = $_ | Get-NetFirewallPortFilter
+            $protocolMatches = "$($filter.Protocol)" -eq 'Any' -or "$($filter.Protocol)" -eq $Protocol
+            $portMatches = foreach ($localPort in @($filter.LocalPort)) {
+                if ("$localPort" -eq 'Any') { $true }
+                elseif ("$localPort" -match '^(\d+)-(\d+)$') { $Port -ge [int]$Matches[1] -and $Port -le [int]$Matches[2] }
+                else { "$localPort" -eq "$Port" }
+            }
+            $protocolMatches -and ($portMatches -contains $true)
+        })
+}
+
+# Verifies (and, unless -VerifyOnly, normalizes) the inbound TCP 22 allow rule and removes local
+# Block rules that would override it. Throws when SSH cannot be assured.
+function Confirm-FirewallSshAllowRule {
+    [CmdletBinding()]
+    param([switch]$VerifyOnly, [object]$State = $null)
+    $port = 22
+    $name = "Allow TCP $port"
+    $rules = @(Get-NetFirewallRule -DisplayName $name -ErrorAction Ignore)
+    if ($rules.Count -eq 0) { throw "SSH cannot be assured: no '$name' rule exists." }
+    if (-not $VerifyOnly) {
+        foreach ($r in $rules) {
+            $r | Set-NetFirewallRule -Enabled True -Profile Any -ErrorAction Stop
+            $r | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress Any -ErrorAction Stop
+        }
+        $blockers = @(Get-FirewallBlockingRules -Port $port)
+        $local = @($blockers | Where-Object { "$($_.PolicyStoreSourceType)" -in @('', 'Local') })
+        foreach ($b in $local) {
+            Write-Status -Level Warning "Disabling local Block rule '$($b.DisplayName)' that overrides TCP $port" -State $State
+            Disable-NetFirewallRule -Name $b.Name -ErrorAction Stop
+        }
+    }
+    $blockers = @(Get-FirewallBlockingRules -Port $port)
+    if ($blockers.Count -gt 0) {
+        throw "SSH cannot be assured: enabled inbound Block rule(s) override TCP $port ($(($blockers | ForEach-Object { "'$($_.DisplayName)' [$($_.PolicyStoreSourceType)]" }) -join ', ')). Firewall left unrestricted."
+    }
+    $good = @($rules | Where-Object {
+        $fresh = @(Get-NetFirewallRule -Name $_.Name -ErrorAction Ignore)[0]
+        $f = $fresh | Get-NetFirewallPortFilter
+        $a = $fresh | Get-NetFirewallAddressFilter
+        $fresh -and "$($fresh.Enabled)" -eq 'True' -and "$($fresh.Action)" -eq 'Allow' -and "$($fresh.Direction)" -eq 'Inbound' -and
+            "$($f.Protocol)" -eq 'TCP' -and (@($f.LocalPort) | Where-Object { "$_" -eq "$port" }) -and
+            "$($a.RemoteAddress)" -eq 'Any'
+    })
+    if ($good.Count -eq 0) { throw "SSH cannot be assured: '$name' is not an enabled inbound Allow rule for TCP $port from any address." }
 }

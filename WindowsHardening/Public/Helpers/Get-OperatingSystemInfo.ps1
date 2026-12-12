@@ -122,6 +122,7 @@ function Get-OperatingSystemInfo {
             IsServer     = ($productType -in 2, 3)
             IsServerCore = $isServerCore
             ProductType  = $productType
+            DomainRole   = if ($computerSystem) { $computerSystem.DomainRole } else { $null }
             IsDomainController = $isDomainController
             IsDomainJoined     = $isDomainJoined
             Domain             = if ($isDomainJoined) { $computerSystem.Domain } else { $null }

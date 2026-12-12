@@ -94,7 +94,7 @@ function Set-FirewallAllowRule {
     Opens additional inbound ports without resetting the rest of the firewall.
 
 .DESCRIPTION
-    Use this after Set-FirewallConfiguration / Invoke-WindowsHardening when a service turns
+    Use this after Set-FirewallConfiguration / Invoke-LocalHardening when a service turns
     out to need a port (a database, a web app on 8080, ...). Only the named ports are
     touched: existing "Allow <Protocol> <Port>" rules are re-enabled instead of duplicated,
     and enabled Block rules that would override the new rule are reported.

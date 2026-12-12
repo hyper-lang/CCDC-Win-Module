@@ -14,6 +14,11 @@
         'Invoke-DomainHardening'
         'Invoke-HardeningMenu'
 
+        # -- Public/Local/ ---------------------------------------------------
+        'Invoke-LocalHardening'
+        'Test-LocalHardening'
+        'Restore-LocalHardeningSection'
+
         # -- Public/Backups/ --------------------------------------------------
         'New-HardeningVssSnapshot'
 

@@ -319,24 +319,33 @@ operations; they call operations.
 
 ## Orchestrators
 
-There are two levels:
+There are two levels. The tree below is the current shape; the legacy 13-step sequence no longer
+exists in `Invoke-WindowsHardening` (ZeroLogon, RDP-user removal, protocol hardening and the execution
+policy are not called by the local path; see `docs/local-step-disposition.md`):
 
 ```
-Invoke-WindowsHardening                 full run; new log; pre-flight checks; final summary
-├── Set-AdministratorPassword           unless -SkipPasswordChange
-├── Remove-AdminUsers
-├── Set-ZuluPassword                    existing eligible users; unless -SkipPasswordChange
-├── WinRM choice → Set-FirewallConfiguration step 4 (matching WinRM allow rules)
-├── Mitigate-ZeroLogon
-├── Mitigate-EternalBlue
-├── RDP choice → Remove-RDPUsers / preserve group
-├── Protect-Mimikatz
-├── Remove-RemoteManagement              honors RDP and WinRM choices
-├── Disable-UnusedNetworkProtocols
-├── Install-Splunk                      unless -SkipSplunk
-├── Create-CCDCUsers                    unless -SkipPasswordChange
-└── Set-RestrictedExecutionPolicy       always last (see below)
+Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningRole); one shared $State
+├── Invoke-DomainHardening              domain controller: GPO import and linking
+└── Invoke-LocalHardening               everything else; refuses domain controllers
+    ├── Start-HardeningRun              shared root: state, log, banner, prerequisites (once)
+    ├── Select-LocalSection → Test-LocalHostPreflight → Install-LGPO   read-only resolution
+    ├── New-LocalHardeningBackup        one-shot capture, outside Invoke-HardeningOperation
+    ├── Set-AdministratorPassword / Remove-AdminUsers / Set-ZuluPassword / VSS   shared steps
+    ├── Set-FirewallConfiguration -PreserveSsh -BackupPath   SSH 22 + management-port allows
+    ├── Import-LocalPolicy              one bulk LGPO import per channel
+    ├── Test-LocalHardening             read-only readback (Get-LocalEntryReadback)
+    ├── Install-Splunk, Create-CCDCUsers
+    └── Complete-HardeningRun           the single summary
 ```
+
+### Local path development notes
+
+- Catalog data (`Data/LocalCatalog`) is the policy source of truth; `Private/LocalCatalog` renders it and `Private/LocalHardening` selects,
+  backs up, imports, reads back and restores it. `tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
+  `-BundlePath` consumes. The catalog loop owns content; the machinery never curates it (`docs/machinery-merge-back.md`).
+- There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
+- Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
+  consistency. Mocked LGPO is not proof of a real import; native PS 5.1 evidence goes through `tests/Invoke-LabSuites.sh`.
 
 ### Section orchestrators (`Invoke-<Section>Hardening`)
 
@@ -613,6 +622,20 @@ These have all caused real bugs here.
 ## Testing
 
 There is no general-purpose unit test suite. The audit GPO tooling has a dedicated automated regression runner, described below. What works:
+
+### Local catalog
+
+The source of truth is the section data under `WindowsHardening/Data/LocalCatalog/`. Read the
+[generated local catalog](docs/local-catalog/CATALOG.md), [catalog schema](docs/local-catalog/SCHEMA.md) and
+[frozen step disposition](docs/local-catalog/step-disposition.md) (data: `StepDisposition.psd1`) before changing entries.
+The accessor `Private/LocalCatalog/Get-LocalCatalog.ps1` is the single copy, is loaded by the module and is not exported.
+`CATALOG.md` is generated, never hand-edited. The generated bundle `LocalPolicy.zip` is rebuilt with
+`tools/Build-LocalPolicyBundle.ps1 -OutputPath ./LocalPolicy.zip` (verify with `-Check`) after any catalog change.
+
+Catalog-data suites run with `tests/Run-CatalogSuites.ps1` (for example `-Suite CatalogDoc`); machinery suites run with
+`tests/Run-StandaloneSuites.ps1`. The `tests/` folder is not tracked in this repository. These suites test catalog data, rendering and
+restore planning; they do not establish that an LGPO or security-template import works, that settings activate, or that scored
+services keep working. Native Windows PowerShell 5.1 lab validation with snapshots remains required.
 
 **Parse check and export check.** This runs on Linux with `pwsh`, too:
 

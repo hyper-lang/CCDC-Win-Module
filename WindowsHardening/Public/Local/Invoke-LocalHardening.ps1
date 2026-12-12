@@ -1,0 +1,298 @@
+#Requires -Version 5.1
+
+# Invoke-LocalHardening.ps1 - Guarded bulk-import local hardening for non-domain-controller machines.
+#
+# Sequence (no journal, no ownership tracking, no Restore; the one-shot backup is a manual escape hatch):
+#   1. Validate inputs, then Assert-LocalHardeningAllowed (refuses DCs / ambiguous roles) BEFORE any startup.
+#   2. Start-HardeningRun (shared root, once). Startup audit: Initialize-System/Initialize-Context only
+#      create the log folder, fetch missing module data files and set process-level TLS; Test-Prerequisites
+#      is read-only. None of that changes host security configuration, so no shared boundary was altered.
+#   3. Select-LocalSection -> Test-LocalHostPreflight -> Install-LGPO (all read-only / acquisition).
+#   4. New-LocalHardeningBackup, deliberately OUTSIDE Invoke-HardeningOperation (which swallows errors):
+#      a capture failure throws and no hardening step runs.
+#   5. Shared steps (passwords, admin cleanup, VSS, CCDC users, Splunk) are called, never copied.
+#      Set-FirewallConfiguration gets -PreserveSsh and the one-shot firewall export as -BackupPath.
+#      Import-LocalPolicy gets the capture token; Test-LocalHardening is the verification step.
+#   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement is not
+#   called either, so SSH, RDP and WinRM stay as they are (if it is ever added it must pass -SkipSSH).
+
+function Invoke-LocalHardening {
+    <#
+    .SYNOPSIS
+        Applies the curated local policy catalog in bulk to a non-domain-controller machine.
+    .DESCRIPTION
+        Refuses domain controllers. Takes one pre-run backup (LGPO /b, firewall, auditpol, catalog keys)
+        before any change, then runs the shared account steps, the firewall (SSH 22 plus RDP/WinRM
+        allowed), the LGPO bulk import and a read-only readback. There is no Restore of the whole run;
+        use Restore-LocalHardeningSection with the backup folder for a per-section revert.
+        Machinery*Stub fixture sections are only used with -AllowFixtureSections.
+    .PARAMETER BackupPath
+        Parent folder for the one-shot backup. Default: LocalBackup under the hardening log folder.
+    .PARAMETER BundlePath
+        Optional generated policy bundle (zip from tools/Build-LocalPolicyBundle.ps1). It is verified against
+        catalog-derived output before startup or any change; a stale or altered bundle stops the run. The
+        selected sections are still imported as one bulk import per channel. Not the Registry.pol path (-PolicyPath).
+    .PARAMETER AllowFixtureSections
+        Include Machinery*Stub fixture sections. Never use on a real competition machine.
+    .PARAMETER OptIn
+        Opt-in catalog sections to apply (for example StrictAuth, LsaProtection, Defender). Off by default.
+    .PARAMETER SkipSection
+        Catalog sections to leave out. Skips beat opt-ins.
+    .PARAMETER SkipChannel
+        Policy channels to leave out: RegistryPolicy, SecurityTemplate, Firewall.
+    .PARAMETER AccessRestriction
+        Access channels (RDP, WinRM, SSH) whose restricting sections are applied. Never on by default and
+        -NoPrompt does not enable them.
+    .PARAMETER SkipFirewall
+        Leave the firewall unchanged. -SkipChannel Firewall and -SkipSection FirewallBaseline do the same.
+    .PARAMETER LgpoPath
+        Operator-supplied LGPO.exe. Otherwise a usable local copy is used, or the official download after
+        validation. LGPO is never bundled and offline hosts need this parameter.
+    .PARAMETER PolicyPath
+        Machine Registry.pol path override (tests and lab); unrelated to -BundlePath.
+    .PARAMETER CatalogPath
+        Alternate catalog folder.
+    .NOTES
+        SSH TCP 22 and the management ports (3389, 5985, 5986) are allowed and verified before the firewall
+        is restricted. The run is refused before any change when a GPO-delivered block rule covers TCP 22 or
+        local firewall rules cannot merge. Policy takes effect in the stored policy first; some settings
+        need a service restart or later policy refresh, and a domain GPO still wins on domain members.
+        No full-run Restore exists. See docs/local-step-disposition.md and docs/local-section-restore.md.
+    .EXAMPLE
+        Invoke-LocalHardening -NoPrompt -SplunkIP 10.0.0.5 -OptIn StrictAuth -SkipSection SmbAccess
+    .EXAMPLE
+        Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -BundlePath .\LocalPolicy.zip -LgpoPath C:\Tools\LGPO.exe
+    #>
+    [CmdletBinding()]
+    param(
+        [switch]$SkipPasswordChange,
+        [switch]$SkipAdminUserRemoval,
+        [switch]$SkipVss,
+        [switch]$SkipFirewall,
+        [string[]]$FirewallPorts,
+        [string[]]$AdditionalPorts,
+        [switch]$NoPrompt,
+        [string]$SaltPhrase,
+        [string]$SplunkIP,
+        [switch]$SkipSplunk,
+        [string]$LogPath,
+        [string]$BackupPath,
+        [string]$CatalogPath,
+        [string[]]$OptIn = @(),
+        [string[]]$SkipSection = @(),
+        [string[]]$SkipChannel = @(),
+        [string[]]$AccessRestriction = @(),
+        [switch]$AllowFixtureSections,
+        [string]$LgpoPath,
+        [string]$PolicyPath,
+        [string]$BundlePath,
+        [object]$State = $null
+    )
+
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
+
+    # ---- input validation and the DC refusal: nothing below has run yet ----
+    if ($NoPrompt -and -not $SkipSplunk -and -not $SplunkIP) { throw 'Pass -SplunkIP or -SkipSplunk when using -NoPrompt.' }
+    if ($SplunkIP -and -not (Test-HostAddress ($SplunkIP -replace ':\d+$', ''))) {
+        throw "Invalid -SplunkIP '$SplunkIP': not an IP address or host name"
+    }
+    $ports = @(); $extraPorts = @()
+    if (-not $SkipFirewall) {
+        try {
+            $ports = ConvertTo-PortList -Ports $FirewallPorts
+            $extraPorts = ConvertTo-PortList -Ports $AdditionalPorts
+        } catch { throw "Invalid FirewallPorts parameter: $($_.Exception.Message)" }
+    }
+    Assert-LocalHardeningAllowed -State $State
+
+    # Optional generated bundle: must equal what the catalog renders now. Read-only; a stale or altered
+    # bundle stops the run here, before startup, backup, LGPO acquisition or any mutation.
+    $bundle = $null
+    if ($BundlePath) {
+        $bundle = Assert-LocalBundleCurrent -BundlePath $BundlePath -CatalogPath $CatalogPath
+    }
+
+    Start-HardeningRun -State $State -Title 'Local Hardening' -LogPath $LogPath -PrerequisiteFailurePrefix 'Local hardening pre-flight failed'
+    # Startup refreshes OS facts; confirm the role again with them.
+    Assert-LocalHardeningAllowed -State $State
+
+    # ---- read-only resolution: selection, preflight, LGPO ----
+    if (-not $State.Context.OS) { throw 'Local hardening needs detected OS facts; OS detection failed.' }
+    $selectArgs = @{ OsFacts = $State.Context.OS; OptIn = $OptIn; SkipSection = $SkipSection; SkipChannel = $SkipChannel; AccessRestriction = $AccessRestriction }
+    if ($CatalogPath) { $selectArgs.CatalogPath = $CatalogPath }
+    if ($NoPrompt) { $selectArgs.NoPrompt = $true }
+    if ($AllowFixtureSections) { $selectArgs.AllowFixtureSections = $true }
+    $selection = Select-LocalSection @selectArgs
+    if ($bundle) {
+        Assert-LocalBundleCoversSelection -Bundle $bundle -Selection $selection
+        Write-Status "Policy bundle verified against the catalog: $($bundle.Path) (SHA-256 $($bundle.Sha256))" -State $State
+    }
+    $preflight = Test-LocalHostPreflight -Selection $selection
+    foreach ($w in @($preflight.Warnings)) { Write-Status -Level Warning $w -State $State }
+    foreach ($c in @($preflight.Caveats)) { Write-Status -Level Warning "$($c.SectionId)/$($c.EntryId): $($c.Note)" -State $State }
+    if (-not $preflight.CanProceed) {
+        Flush-HardeningLog -State $State
+        $why = @($preflight.Blocked | ForEach-Object { "$($_.SectionId)$(if ($_.EntryId) { '/' + $_.EntryId }):$($_.Reason)" }) -join ', '
+        throw "Local hardening preflight did not pass; nothing was changed ($why)."
+    }
+    # ---- what will actually mutate (skips apply to policy and direct mechanisms alike) ----
+    $firewallSkipped = [bool]($SkipFirewall -or ($SkipChannel -ccontains 'Firewall') -or ($SkipSection -ccontains 'FirewallBaseline'))
+    $policyChannels = @(@('RegistryPolicy', 'SecurityTemplate') | Where-Object { $SkipChannel -cnotcontains $_ })
+    $policyEntries = @(@($selection.Selected) | ForEach-Object { @($_.Entries) } | Where-Object { $_ -and ($policyChannels -ccontains [string]$_.Channel) })
+    $policyWillRun = ($policyEntries.Count -gt 0)
+    $anyEntries = (@(@($selection.Selected) | ForEach-Object { @($_.Entries) } | Where-Object { $_ }).Count -gt 0)
+    $mutating = @()
+    if (-not $SkipPasswordChange) { $mutating += 'passwords/accounts' }
+    if (-not $SkipAdminUserRemoval) { $mutating += 'admin cleanup' }
+    if (-not $SkipVss) { $mutating += 'vss' }
+    if (-not $firewallSkipped) { $mutating += 'firewall' }
+    if ($policyWillRun) { $mutating += 'policy' }
+    if (-not $SkipSplunk) { $mutating += 'splunk' }
+    $needBackup = ($mutating.Count -gt 0)
+    $skippedNote = @()
+    if ($SkipSection) { $skippedNote += "sections: $((@($SkipSection) | Where-Object { $_ }) -join ',')" }
+    if ($SkipChannel) { $skippedNote += "channels: $((@($SkipChannel) | Where-Object { $_ }) -join ',')" }
+    if ($skippedNote.Count -gt 0) { Write-Status -Level Skip "Skipped by operator - $($skippedNote -join '; ')" -State $State }
+
+    $lgpo = $null
+    if ($needBackup -or $policyWillRun) {
+        $lgpoArgs = @{}
+        if ($LgpoPath) { $lgpoArgs.LGPOPath = $LgpoPath }
+        $lgpo = Install-LGPO @lgpoArgs
+    }
+
+    # ---- mandatory one-shot capture (whenever anything will mutate), outside the swallowing operation wrapper ----
+    $capture = $null
+    if ($needBackup) {
+        if (-not $BackupPath) {
+            $logDir = if ($State.LogFile) { Split-Path -Parent $State.LogFile } else { $script:DefaultLogPath }
+            $BackupPath = Join-Path $logDir 'LocalBackup'
+        }
+        Write-Banner 'Local pre-run backup' -Style Inline -Log -State $State
+        $backupArgs = @{ Selection = $selection; BackupRoot = $BackupPath; LgpoPath = $lgpo }
+        if ($PolicyPath) { $backupArgs.PolicyRoot = $PolicyPath }
+        try {
+            $capture = New-LocalHardeningBackup @backupArgs
+        } catch {
+            Write-Status -Level Error "Pre-run backup failed; no hardening step was run: $($_.Exception.Message)" -State $State
+            Flush-HardeningLog -State $State
+            throw
+        }
+        Write-Status "Pre-run backup: $($capture.Path)" -State $State
+    } else {
+        Write-Status -Level Skip 'Pre-run backup skipped: every mutating step and channel is skipped, so nothing will change.' -State $State
+    }
+
+    # ---- shared steps (single implementations) ----
+    if ($SkipPasswordChange) {
+        Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
+    } else {
+        Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 1/9'
+    }
+    if ($SkipAdminUserRemoval) {
+        Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
+    } else {
+        Remove-AdminUsers -State $State -StepLabel 'Local 2/9'
+    }
+    if (-not $SkipPasswordChange) { Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9' }
+    if ($SkipVss) {
+        Write-Status -Level Skip 'VSS snapshot skipped (-SkipVss)' -State $State
+    } else {
+        Write-Banner 'Pre-hardening VSS snapshot' -Style Inline -Log -State $State
+        $null = New-HardeningVssSnapshot -State $State
+    }
+
+    # ---- firewall: direct mechanism, SSH 22 plus default RDP/WinRM kept, reusing the one-shot export ----
+    if ($firewallSkipped) {
+        Write-Status -Level Skip 'Firewall configuration skipped (-SkipFirewall, -SkipChannel Firewall or -SkipSection FirewallBaseline)' -State $State
+    } else {
+        Set-FirewallConfiguration -NonInteractive -Prompt:(-not $NoPrompt) -FirewallPorts $ports -AdditionalPorts $extraPorts `
+            -PreserveSsh -BackupPath (Join-Path $capture.Path 'firewall.wfw') -State $State -StepLabel 'Local 4/9'
+    }
+
+    # ---- bulk policy import ----
+    $channels = $policyChannels
+    $importHolder = @{ Result = $null }
+    if (-not $policyWillRun) {
+        Write-Status -Level Skip 'No local policy entries selected (sections, channels or OS support); bulk import skipped' -State $State
+    } else {
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/9' -OperationName 'Import Local Policy' -ScriptBlock {
+            $importArgs = @{ Selection = $selection; Preflight = $preflight; Capture = $capture; LgpoPath = $lgpo; Channel = $channels }
+            $logImport = {
+                param($Records)
+                foreach ($r in @($Records)) {
+                    $out = ("$($r.StdOut) $($r.StdErr)").Trim()
+                    if ($out.Length -gt 2000) { $out = $out.Substring(0, 2000) + '...' }
+                    Write-Status "Import: $($r.Label) args [$(@($r.Arguments) -join ' ')] ExitCode $($r.ExitCode) Status $($r.Status)$(if ($out) { " Output: $out" })" -State $State
+                }
+            }
+            try {
+                $imp = Import-LocalPolicy @importArgs
+            } catch {
+                # A later command (e.g. the gpupdate refresh) can fail after /t and /s already ran: keep and log those records.
+                $partial = @($_.Exception.Data['LocalImportResults'] | Where-Object { $null -ne $_ })
+                if ($partial.Count -gt 0) {
+                    $importHolder.Result = [pscustomobject]@{ Imported = @($partial | Where-Object { $_.Channel -ne 'Refresh' -and $_.Status -eq 'Succeeded' }).Count; Refreshed = $false; Results = $partial; CapturePath = [string]$capture.Path }
+                    & $logImport $partial
+                }
+                throw
+            }
+            $importHolder.Result = $imp
+            & $logImport $imp.Results
+        }
+    }
+
+    if ($SkipSplunk) {
+        Write-Status -Level Skip 'Splunk configuration skipped (-SkipSplunk)' -State $State
+    } else {
+        if ([string]::IsNullOrEmpty($SplunkIP)) {
+            try { $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State }
+            catch {
+                $SplunkIP = $null
+                Write-Status -Level Warning "Splunk address prompt failed ($($_.Exception.Message)); Splunk step skipped, everything else continues." -State $State
+            }
+        }
+        if ([string]::IsNullOrEmpty($SplunkIP)) {
+            Write-Status -Level Skip 'Splunk configuration skipped (no address)' -State $State
+        } else {
+            Install-Splunk -IP $SplunkIP -State $State -StepLabel 'Local 6/9'
+        }
+    }
+    if (-not $SkipPasswordChange) { Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 7/9' }
+
+    # ---- readback verification (never mutates); a definite Mismatch fails the step ----
+    $holder = @{ Result = $null }
+    if (-not $anyEntries) {
+        Write-Status -Level Skip 'No local policy entries selected; readback skipped' -State $State
+    } else {
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 8/9' -OperationName 'Verify Local Policy' -ScriptBlock {
+            $verifyArgs = @{ State = $State; Selection = $selection; LgpoPath = $lgpo }
+            if ($PolicyPath) { $verifyArgs.PolicyPath = $PolicyPath }
+            $result = Test-LocalHardening @verifyArgs
+            $holder.Result = $result
+            $c = $result.Counts
+            Write-Status "Readback: Applied $($c.Applied), Mismatch $($c.Mismatch), NoEvidence $($c.NoEvidence), Unavailable $($c.Unavailable), Excluded $($c.Excluded)" -State $State
+            if ($c.NoEvidence -gt 0 -or $c.Unavailable -gt 0) {
+                Write-Status -Level Warning 'Some entries could not be confirmed (NoEvidence/Unavailable); they are not reported as applied.' -State $State
+            }
+            if ($c.Mismatch -gt 0) { throw "Readback found $($c.Mismatch) entr$(if ($c.Mismatch -eq 1) { 'y' } else { 'ies' }) not in effect." }
+        }
+    }
+
+    if ($capture) {
+        Write-Status -Level Warning "No automatic restore exists. Pre-run backup: $($capture.Path) (see Restore-LocalHardeningSection)." -State $State
+    } else {
+        Write-Status -Level Warning 'No automatic restore exists and no pre-run backup was taken (nothing was changed).' -State $State
+    }
+    Complete-HardeningRun -State $State -Title 'Local Hardening Completed'
+    $summary = Get-HardeningSummarySnapshot -State $State
+
+    return [pscustomobject]@{
+        SelectedSections = [string[]]@($selection.SelectedIds)
+        BackupPath       = $(if ($capture) { [string]$capture.Path } else { $null })
+        Import           = $importHolder.Result
+        Verification     = $holder.Result
+        Bundle           = $bundle
+        Summary          = $summary
+    }
+}

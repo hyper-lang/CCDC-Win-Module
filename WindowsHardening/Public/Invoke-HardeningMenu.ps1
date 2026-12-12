@@ -23,14 +23,30 @@
 
         [string]$SaltPhrase,
 
+        # Local-role selection and skips (forwarded to the dispatcher only when supplied).
+        [string[]]$OptIn,
+        [string[]]$SkipSection,
+        [string[]]$SkipChannel,
+        [string[]]$AccessRestriction,
+        [string]$BundlePath,
+        [switch]$SkipFirewall,
+        [switch]$SkipVss,
+        [switch]$SkipPasswordChange,
+        [switch]$SkipAdminUserRemoval,
+        [switch]$SkipSplunk,
+        [switch]$NoPrompt,
+
         [object]$State = $null
     )
 
     if (-not $State) { $State = Resolve-HardeningState -State $State }
+    # Parameters the operator actually supplied; only these are forwarded to the dispatcher.
+    $menuBound = $PSBoundParameters
+    $menuRuntime = @{ LastRun = $null }
 
     # Primary menu actions. Folder contents are available through Browse.
     $menuOptions = @(
-        @{ Key = '1';  Label = 'Harden Everything  - Invoke-WindowsHardening (all sections, new log)' }
+        @{ Key = '1';  Label = 'Harden Everything  - Invoke-WindowsHardening (role-detected Domain or Local, new log)' }
         @{ Key = 'A';  Label = 'Re-run setup (new log file)' }
         @{ Key = 'B';  Label = 'Browse folders and run a function' }
         @{ Key = '0';  Label = 'Print Execution Summary' }
@@ -125,13 +141,26 @@
         }
 
         switch ($Choice.ToUpper()) {
-            '0'  { Show-OperationSummary -State $State }
+            '0'  { Show-OperationSummary -State $(if ($menuRuntime.LastRun) { $menuRuntime.LastRun } else { $State }) }
             'A'  { Initialize-System -Force -State $State }
             'B'  { Invoke-FolderBrowser -State $State }
 
             # -- Orchestrators ------------------------------------------------
             '1'  {
-                Invoke-WindowsHardening -FirewallPorts $FirewallPorts -AdditionalPorts $AdditionalPorts -PreserveManagementPort:$PreserveManagementPort -SplunkIP $SplunkIP -SaltPhrase $SaltPhrase -State $State
+                # Each run gets a fresh State (own log, summary and root-start flag); the dispatcher
+                # detects the role, so role-inappropriate arguments are rejected there, before startup.
+                $runArgs = @{}
+                foreach ($name in 'FirewallPorts', 'AdditionalPorts', 'PreserveManagementPort', 'SplunkIP', 'SaltPhrase',
+                    'OptIn', 'SkipSection', 'SkipChannel', 'AccessRestriction', 'BundlePath', 'SkipFirewall', 'SkipVss',
+                    'SkipPasswordChange', 'SkipAdminUserRemoval', 'SkipSplunk', 'NoPrompt') {
+                    if (-not $menuBound.ContainsKey($name)) { continue }
+                    # An absent or false switch is not forwarded: only operator-supplied settings travel.
+                    if ($menuBound[$name] -is [switch] -and -not $menuBound[$name].IsPresent) { continue }
+                    $runArgs[$name] = $menuBound[$name]
+                }
+                $runState = Resolve-HardeningState -State $null
+                $menuRuntime.LastRun = $runState
+                Invoke-WindowsHardening @runArgs -State $runState
             }
             Default {
                 Write-Status -Level Warning "Invalid selection: '$Choice'" -NoLog -State $State

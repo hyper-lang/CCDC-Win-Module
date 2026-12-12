@@ -153,17 +153,7 @@ function Invoke-DomainHardening {
         throw "Invalid -SplunkIP '$SplunkIP': not an IP address or host name"
     }
 
-    $errorCountAtStart = $global:Error.Count
-    Write-Banner 'Domain Hardening' -State $State
-    Initialize-System -Force -LogPath $LogPath -State $State
-
-    try {
-        Test-Prerequisites -State $State
-    } catch {
-        Write-Status -Level Error "Domain hardening pre-flight failed: $($_.Exception.Message)" -State $State
-        Flush-HardeningLog -State $State
-        throw
-    }
+    Start-HardeningRun -State $State -Title 'Domain Hardening' -LogPath $LogPath -PrerequisiteFailurePrefix 'Domain hardening pre-flight failed'
 
     if ($GpoZipPath) {
         Write-Status -Level Warning 'GpoZipPath is ignored by draft-only domain hardening; use GpoDraftPath or GpoDraftUri.'
@@ -466,11 +456,5 @@ function Invoke-DomainHardening {
         Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State
     }
 
-    Write-Banner 'Domain Hardening Complete' -Style Inline -Color Green -Log -State $State
-    Show-OperationSummary -State $State
-    $newErrorCount = $global:Error.Count - $errorCountAtStart
-    if ($newErrorCount -gt 0) {
-        Write-Status -Level Warning "$newErrorCount error record(s) were written during this run" -LogMessage "Domain hardening recorded $newErrorCount error record(s)" -State $State
-    }
-    Write-Status "Log file location: $($State.LogFile)" -State $State
+    Complete-HardeningRun -State $State -Title 'Domain Hardening Complete'
 }

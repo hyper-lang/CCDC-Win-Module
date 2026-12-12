@@ -7,6 +7,8 @@
 # Bundled data files, including the gpo-v1 draft archive.
 $script:DataPath = Join-Path $PSScriptRoot 'Data'
 $script:DefaultLogPath = 'C:\Windows\Logs\Hardening'
+$script:ConfiguredLGPOPath = [Environment]::GetEnvironmentVariable('WINDOWSHARDENING_LGPO', 'Process')
+$script:ConfiguredLGPOCachePath = [Environment]::GetEnvironmentVariable('WINDOWSHARDENING_LGPO_CACHE', 'Process')
 
 # Build a fresh context for every run state. Only the immutable machine OS
 # snapshot is cached at module scope; run-specific values stay on the state.
@@ -47,6 +49,8 @@ function New-HardeningRunState {
         LogFile = $null
         Log = @{}
         NextStepLabel = $null
+        RootStarted = $false
+        ErrorCountAtStart = 0
         # Protects summary updates and serializes log-file writes for this run.
         SyncRoot = [object]::new()
     }
@@ -64,6 +68,15 @@ function Resolve-HardeningState {
 }
 
 # Dot-source Public functions (recursing into subfolders).
+$privatePath = Join-Path $PSScriptRoot 'Private'
+if (Test-Path $privatePath) {
+    Get-ChildItem -Path $privatePath -Filter '*.ps1' -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object FullName |
+        ForEach-Object {
+            . $_.FullName
+        }
+}
+
 $publicPath = Join-Path $PSScriptRoot 'Public'
 if (Test-Path $publicPath) {
     Get-ChildItem -Path $publicPath -Filter '*.ps1' -Recurse -ErrorAction SilentlyContinue |

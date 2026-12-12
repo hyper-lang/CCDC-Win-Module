@@ -17,6 +17,7 @@ protection for both Active Directory domain controllers and local
 - [Module Layout](#module-layout)
 - [Quick Start](#quick-start)
 - [Domain Hardening](#domain-hardening)
+- [Local Hardening](#local-hardening)
 - [Functions](#functions)
 - [Parameters and Aliases](#parameters-and-aliases)
 - [PS 5.1 Compatibility](#ps-51-compatibility)
@@ -128,8 +129,7 @@ time a hardening step runs, so functions can be called on their own; run
 
 There are two entry points:
 
-- **`Invoke-WindowsHardening`** runs the full sequence in order, including a WinRM choice
-  before firewall configuration and an RDP choice after SMB hardening, then prints a summary.
+- **`Invoke-WindowsHardening`** is the role dispatcher. Run it on every machine: a domain controller goes to `Invoke-DomainHardening`, anything else to `Invoke-LocalHardening` (see [Local Hardening](#local-hardening)).
 - **`Invoke-HardeningMenu`** offers four actions: harden everything, re-run setup, browse folders and run a function, or print the execution summary.
 
 ### Domain Hardening
@@ -253,40 +253,65 @@ depend on this rule. Without the refresh, tools running on a DC (rerunning the h
 ```powershell
 Import-Module ./WindowsHardening -Force
 
-# Full run (DC vs. member/workstation is auto-detected); asks whether WinRM/RDP are needed
+# Dispatch by role (DC -> domain path, otherwise local path)
 Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk
 
-# Full run, no prompts at all
+# No prompts at all
 Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk -NoPrompt
-
-# Keep WinRM reachable (e.g. applied over a remote session)
-Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk -NoPrompt -PreserveManagementPort
 
 # Preserve the existing firewall configuration and rules
 Invoke-WindowsHardening -SkipFirewall -SkipPasswordChange -SkipSplunk
-
-# Skip password change and RDP-user reset
-Invoke-WindowsHardening -SkipPasswordChange -SkipRDP -SkipSplunk
 
 # Pick individual steps
 Invoke-HardeningMenu
 ```
 
-`Invoke-WindowsHardening` starts by prompting to change the Administrator password,
-then prompts for the Zulu salt phrase (`-SaltPhrase`) and Splunk server IP
-(`-SplunkIP`, or `-SkipSplunk`) as needed. Before firewall configuration, it asks whether
-WinRM is needed; answer Yes to keep it enabled and add TCP 5985/5986 allow rules, or No to
-disable it without adding those standard exceptions. The firewall keeps default ports (plus `-FirewallPorts` /
-`-AdditionalPorts`) and asks for extra ones. After SMB hardening, it asks whether RDP
-is needed; answer Yes to keep it enabled or No to disable it. `-NoPrompt` skips the WinRM,
-RDP, and extra-port questions. WinRM is disabled unless `-SkipWinRM` or
-`-PreserveManagementPort` is given; RDP is disabled unless `-SkipRDP` is given. Required password or Splunk
-prompts still occur unless their values or skip switches are provided.
+`Invoke-WindowsHardening` prompts for the Administrator password change, the Zulu salt phrase
+(`-SaltPhrase`) and the Splunk server IP (`-SplunkIP`, or `-SkipSplunk`) as needed; `-NoPrompt`
+skips the extra-port questions. RDP and WinRM are never disabled by the local path, so the
+legacy `-DisableRDP`/`-DisableWinRM` are rejected and `-SkipRDP`/`-SkipWinRM`/`-PreserveManagementPort`
+are accepted only as local no-ops. `-SkipFirewall` leaves firewall settings and rules untouched.
 
-Use `-SkipFirewall` to leave the existing firewall configuration and rules unchanged. This skips
-firewall configuration, ZeroLogon firewall-rule changes, and firewall-rule cleanup during remote
-management teardown. WinRM/RDP service choices and the other hardening steps still run; firewall
-port parameters are ignored.
+---
+
+## Local Hardening
+
+`Invoke-LocalHardening` hardens a machine that is not a domain controller by importing curated
+policy in bulk (LGPO `/t` registry, `/s` security template) instead of changing entries one by one.
+It refuses domain controllers. Run it directly or through `Invoke-WindowsHardening`.
+
+```powershell
+Invoke-LocalHardening -NoPrompt -SplunkIP 10.0.0.5 -OptIn StrictAuth -SkipSection SmbAccess
+Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -LgpoPath C:\Tools\LGPO.exe
+Test-LocalHardening -OptIn StrictAuth -SkipSection SmbAccess
+Restore-LocalHardeningSection -BackupPath $backupFolder -Section CommonBaseline -WhatIf
+pwsh tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
+Invoke-LocalHardening -BundlePath .\LocalPolicy.zip
+```
+
+- **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection|Defender` adds
+  opt-in sections; `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
+  work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
+  `-AccessRestriction RDP|WinRM|SSH` does.
+- **SSH and management ports.** SSH TCP 22 is allowed and verified before the firewall is restricted, and 3389, 5985 and 5986 allows are
+  kept. The firewall step is refused before any change if a GPO-delivered rule blocks TCP 22 or a GPO disables local firewall rule merging.
+- **Applicability and LGPO.** Entries are filtered by OS support (Windows 10/11, Server 2016-2025). `LGPO.exe` is never bundled: pass
+  `-LgpoPath`, or a usable local copy or the validated official download is used; an offline host without a copy fails loudly.
+  Domain members: the domain GPO wins over local policy.
+- **Backup.** Before any change one `LocalHardening_<timestamp>` folder is written (LGPO `/b`, `Registry.pol` snapshot, firewall export,
+  auditpol backup, per-section registry state). It is a manual escape hatch. See `docs/local-section-restore.md`.
+- **Verification.** `Test-LocalHardening` is read-only and reports `Applied`, `Mismatch`, `NoEvidence`, `Unavailable` or `Excluded`.
+  `Applied` is readback only, not proof of runtime behaviour. Live registry value and stored policy are checked independently.
+- **Bundle.** `-BundlePath` takes a zip generated by `tools/Build-LocalPolicyBundle.ps1`; a stale or altered bundle is rejected before
+  any change. See `docs/local-policy-bundle.md`.
+- **No full-run Restore.** There is no journal or ownership tracking. `Restore-LocalHardeningSection` copies a named section back from the
+  backup (preview with `-WhatIf`; stored policy records and live values are restored independently; a later policy refresh can re-apply
+  stored policy; a firewall section replaces the whole firewall policy and is refused unless SSH 22 can be preserved). Passwords, accounts, VSS and Splunk
+  changes from the shared steps cannot be undone by it. Otherwise revert by hand, from a VM snapshot, or by re-imaging.
+- **Held and not wired.** Local ASR and auditing are held. ZeroLogon, RDP-user removal, protocol hardening and the execution policy are
+  not called by the local path (`docs/local-step-disposition.md`).
+
+The curated local-policy catalog is documented in [docs/local-catalog/CATALOG.md](docs/local-catalog/CATALOG.md). Its source data (`WindowsHardening/Data/LocalCatalog/`) and section contract are described in [SCHEMA.md](docs/local-catalog/SCHEMA.md), and frozen-step coverage, including the steps the local path drops or does not wire, is recorded in [step-disposition.md](docs/local-catalog/step-disposition.md) and `StepDisposition.psd1`. Catalog and documentation checks do not prove policy import or runtime behavior; see [DEVELOPING.md](DEVELOPING.md#local-catalog).
 
 ---
 
@@ -410,33 +435,17 @@ Invoke-HardeningMenu -Force -Selection A        # Re-run setup
 
 ### `Invoke-WindowsHardening`
 
-Runs the full hardening sequence: Administrator password change → admin cleanup →
-existing-user password rotation → firewall → ZeroLogon mitigation → SMB hardening →
-RDP choice and cleanup → credential protection → remote-management teardown → protocol
-hardening → Splunk → CCDC account creation → restricted execution policy. The section
-orchestrators remain available for independent user, network, and service runs. Each
-operation is counted so one failure is reported without stopping the rest. See
-[Parameters and Aliases](#parameters-and-aliases).
+Role dispatcher. It detects the role (ProductType and DomainRole), fails closed on missing or
+contradictory facts, and calls `Invoke-DomainHardening` or `Invoke-LocalHardening` with one shared
+run state. `-Role Domain|Local` asserts the role and throws on a mismatch; Local on a domain
+controller is always refused. Parameters that belong to the other role are rejected. See
+[Local Hardening](#local-hardening) and [Parameters and Aliases](#parameters-and-aliases).
 
 ```powershell
 Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk
-Invoke-WindowsHardening -FirewallPorts "80, 443" -SaltPhrase "a long passphrase" -SplunkIP 10.0.0.5
+Invoke-WindowsHardening -Role Local -OptIn StrictAuth -SplunkIP 10.0.0.20 -NoPrompt
 Invoke-WindowsHardening -SkipFirewall -SkipPasswordChange -SkipSplunk
 ```
-
-Without `-FirewallPorts`, a domain controller gets the common AD ports and any
-other machine gets Deny All Inbound only; either way the run then asks for extra
-ports to allow, unless `-NoPrompt` is given. The WinRM prompt asks whether WinRM is needed:
-Yes keeps it enabled and allows TCP 5985/5986, No disables it without adding those standard exceptions.
-The RDP prompt asks whether RDP is needed: Yes keeps RDP enabled, No disables it.
-`-SkipWinRM` keeps WinRM enabled and preserves its ports without asking; `-DisableWinRM`
-disables it without asking. `-PreserveManagementPort` has the same keep effect. The
-execution policy is set to Restricted machine-wide, so new sessions need
-`-ExecutionPolicy Bypass` to load the module afterwards.
-
-`-SkipFirewall` leaves existing firewall settings and rules untouched, skips ZeroLogon firewall
-changes and firewall-rule removals during remote-management cleanup, and ignores
-`-FirewallPorts`/`-AdditionalPorts`. Other hardening still runs, including WinRM/RDP service choices.
 
 ### `Invoke-DomainHardening`
 
@@ -582,9 +591,9 @@ Commonly used parameters and their short aliases:
 |---|---|---|
 | `-SkipPasswordChange` | `-sp` | `Invoke-WindowsHardening`; `Invoke-DomainHardening` |
 | `-SkipAdminUserRemoval` | — | `Invoke-DomainHardening` |
-| `-SkipRDP` | `-srdp` | `Invoke-WindowsHardening` |
-| `-SkipWinRM` | `-swrm` | `Invoke-WindowsHardening` |
-| `-DisableWinRM` | `-dwrm` | `Invoke-WindowsHardening` |
+| `-SkipRDP` | `-srdp` | `Invoke-WindowsHardening` (legacy local no-op) |
+| `-SkipWinRM` | `-swrm` | `Invoke-WindowsHardening` (legacy local no-op) |
+| `-DisableWinRM` | `-dwrm` | `Invoke-WindowsHardening` (rejected) |
 | `-SkipFirewall` | — | `Invoke-WindowsHardening` |
 | `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Set-FirewallConfiguration` |
 | `-AdditionalPorts` | `-ap` | `Invoke-WindowsHardening` |
