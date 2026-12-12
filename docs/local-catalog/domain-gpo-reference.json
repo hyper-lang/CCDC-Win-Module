@@ -450,6 +450,14 @@
   {
     "Gpo": "CCDC v1 Domain Common Baseline",
     "Channel": "Registry",
+    "Key": "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\WinHttp",
+    "ValueName": "DisableWpad",
+    "Type": "REG_DWORD",
+    "Data": 1
+  },
+  {
+    "Gpo": "CCDC v1 Domain Common Baseline",
+    "Channel": "Registry",
     "Key": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
     "ValueName": "ConsentPromptBehaviorAdmin",
     "Type": "REG_DWORD",
@@ -510,6 +518,22 @@
     "ValueName": "ForceKeyProtection",
     "Type": "REG_DWORD",
     "Data": 2
+  },
+  {
+    "Gpo": "CCDC v1 Domain Common Baseline",
+    "Channel": "Registry",
+    "Key": "Software\\Policies\\Microsoft\\Windows NT\\DNSClient",
+    "ValueName": "EnableMDNS",
+    "Type": "REG_DWORD",
+    "Data": 0
+  },
+  {
+    "Gpo": "CCDC v1 Domain Common Baseline",
+    "Channel": "Registry",
+    "Key": "Software\\Policies\\Microsoft\\Windows NT\\DNSClient",
+    "ValueName": "EnableMulticast",
+    "Type": "REG_DWORD",
+    "Data": 0
   },
   {
     "Gpo": "CCDC v1 Domain Common Baseline",
@@ -686,6 +710,14 @@
     "ValueName": "ProtectionMode",
     "Type": "REG_DWORD",
     "Data": 1
+  },
+  {
+    "Gpo": "CCDC v1 Domain Common Baseline",
+    "Channel": "Registry",
+    "Key": "System\\CurrentControlSet\\Services\\Dnscache\\Parameters",
+    "ValueName": "EnableMDNS",
+    "Type": "REG_DWORD",
+    "Data": 0
   },
   {
     "Gpo": "CCDC v1 Domain Common Baseline",
