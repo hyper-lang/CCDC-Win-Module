@@ -42,7 +42,20 @@ param(
     try {
         New-Item -ItemType Directory -Path $work -Force -ErrorAction Stop | Out-Null
         Write-Host "Downloading WindowsHardening from $ModuleZipUri" -ForegroundColor Cyan
-        Invoke-WebRequest -Uri $ModuleZipUri -OutFile $zip -UserAgent 'WindowsHardening-loader' -UseBasicParsing -ErrorAction Stop
+        # Offline fallback: when this loader runs from a local repo copy, the shared resolver (also used by
+        # the GPO and local-bundle paths) tries the URL first, then WindowsHardening.zip from the repo copy.
+        $resolverPath = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'WindowsHardening/Private/ArtifactResolver.ps1' } else { $null }
+        if ($resolverPath -and (Test-Path -LiteralPath $resolverPath -PathType Leaf)) {
+            . $resolverPath
+            $roots = @($PSScriptRoot)
+            $resolved = Resolve-CcdcArtifact -Name 'WindowsHardening.zip' -Uri $ModuleZipUri -DestinationPath $zip -PackageLabel 'WindowsHardening module' -LocalRoot $roots
+            $ModuleZipUri = if ($resolved.Source -eq 'Local') { $resolved.Origin } else { $ModuleZipUri }
+        } else {
+            try { Invoke-WebRequest -Uri $ModuleZipUri -OutFile $zip -UserAgent 'WindowsHardening-loader' -UseBasicParsing -ErrorAction Stop }
+            catch {
+                throw "Could not download WindowsHardening.zip from '$ModuleZipUri': $($_.Exception.Message). No offline fallback is available when the loader is piped from the web; run loader.ps1 from a local copy of the BYU-CCDC repo."
+            }
+        }
         if ((Get-Item -LiteralPath $zip -ErrorAction Stop).Length -eq 0) { throw 'The downloaded module ZIP is empty.' }
 
         Expand-Archive -LiteralPath $zip -DestinationPath $work -Force -ErrorAction Stop

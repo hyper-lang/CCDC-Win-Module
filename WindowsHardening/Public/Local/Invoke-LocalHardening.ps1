@@ -32,6 +32,13 @@ function Invoke-LocalHardening {
         Optional generated policy bundle (zip from tools/Build-LocalPolicyBundle.ps1). It is verified against
         catalog-derived output before startup or any change; a stale or altered bundle stops the run. The
         selected sections are still imported as one bulk import per channel. Not the Registry.pol path (-PolicyPath).
+    .PARAMETER DownloadBundle
+        Pull LocalPolicy.zip from the repository (or -BundleUri) instead of using a local -BundlePath. If the
+        download fails, a local BYU-CCDC repo copy (LocalPolicy.zip at the repo root) is used and a warning
+        names the artifact, failure, local path and SHA-256; with no local copy the run stops before any change.
+        The pulled bundle is verified against the catalog exactly like -BundlePath, so an out-of-date local copy is rejected.
+    .PARAMETER BundleUri
+        Alternate download URL for LocalPolicy.zip; implies -DownloadBundle.
     .PARAMETER AllowFixtureSections
         Include Machinery*Stub fixture sections. Never use on a real competition machine.
     .PARAMETER OptIn
@@ -86,6 +93,8 @@ function Invoke-LocalHardening {
         [string]$LgpoPath,
         [string]$PolicyPath,
         [string]$BundlePath,
+        [switch]$DownloadBundle,
+        [string]$BundleUri,
         [object]$State = $null
     )
 
@@ -108,6 +117,14 @@ function Invoke-LocalHardening {
     # Optional generated bundle: must equal what the catalog renders now. Read-only; a stale or altered
     # bundle stops the run here, before startup, backup, LGPO acquisition or any mutation.
     $bundle = $null
+    $bundleArtifact = $null
+    if (($DownloadBundle -or $BundleUri) -and $BundlePath) { throw 'Use either -BundlePath or -DownloadBundle/-BundleUri, not both.' }
+    if ($DownloadBundle -or $BundleUri) {
+        if (-not $BundleUri) { $BundleUri = $script:CcdcLocalPolicyBundleUri }
+        $pulledDir = Join-Path ([IO.Path]::GetTempPath()) ("CCDC-LocalPolicy-" + [guid]::NewGuid().ToString('N'))
+        $BundlePath = Join-Path $pulledDir 'LocalPolicy.zip'
+        $bundleArtifact = Resolve-CcdcArtifact -Name 'LocalPolicy.zip' -Uri $BundleUri -DestinationPath $BundlePath -PackageLabel 'local policy bundle' -State $State
+    }
     if ($BundlePath) {
         $bundle = Assert-LocalBundleCurrent -BundlePath $BundlePath -CatalogPath $CatalogPath
     }
@@ -115,6 +132,10 @@ function Invoke-LocalHardening {
     Start-HardeningRun -State $State -Title 'Local Hardening' -LogPath $LogPath -PrerequisiteFailurePrefix 'Local hardening pre-flight failed'
     # Startup refreshes OS facts; confirm the role again with them.
     Assert-LocalHardeningAllowed -State $State
+    if ($bundleArtifact) {
+        $lvl = if ($bundleArtifact.Source -eq 'Local') { 'Warning' } else { 'Info' }
+        Write-Status -Level $lvl -LogOnly "Policy bundle source: $($bundleArtifact.Source) $($bundleArtifact.Origin); SHA-256 $($bundleArtifact.Sha256); age $($bundleArtifact.AgeDays) day(s)$(if ($bundleArtifact.Source -eq 'Local') { '; internet pull failed, local repo copy used' })" -State $State
+    }
 
     # ---- read-only resolution: selection, preflight, LGPO ----
     if (-not $State.Context.OS) { throw 'Local hardening needs detected OS facts; OS detection failed.' }

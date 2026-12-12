@@ -191,6 +191,7 @@ function Invoke-DomainHardening {
     # explicitly importing the GroupPolicy/ActiveDirectory modules for GPO setup.
     $gpoReady = $false
     $asrSiteEvidenceOk = $true
+    $script:CcdcGpoRunState = $State
     try {
         $backupRoot = Initialize-CcdcGpoDraftEnvironment -DraftUri $GpoDraftUri -DraftPath $GpoDraftPath -CachePath $GpoCachePath
         $script:CcdcGpoActiveBackupRoot = $backupRoot

@@ -8,6 +8,7 @@ if ($PSScriptRoot) {
 }
 
 $script:CcdcGpoDraftUri = ''
+$script:CcdcGpoRunState = $null
 $script:CcdcCoreGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Core.zip'
 $script:CcdcAdditionalGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Additional.zip'
 
@@ -85,20 +86,13 @@ function Get-CcdcGpoArchive {
         [Parameter(Mandatory=$true)][string]$PackageLabel
     )
 
-    $downloadPath = "$Path.download"
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $Uri -OutFile $downloadPath -UseBasicParsing -ErrorAction Stop
-        if (-not (Test-Path -LiteralPath $downloadPath -PathType Leaf) -or (Get-Item -LiteralPath $downloadPath -ErrorAction Stop).Length -eq 0) {
-            throw 'The downloaded file is empty.'
-        }
-        Move-Item -LiteralPath $downloadPath -Destination $Path -Force -ErrorAction Stop
-    } catch {
-        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction Ignore
-        throw "Could not download $PackageLabel from '$Uri': $($_.Exception.Message)"
-    }
-
-    return $Path
+    # Internet first; falls back to a local BYU-CCDC repo copy (see Resolve-CcdcArtifact).
+    $name = [IO.Path]::GetFileName(([uri]$Uri).AbsolutePath)
+    if (-not $name) { $name = Split-Path -Path $Path -Leaf }
+    $resolveArgs = @{ Name = $name; Uri = $Uri; DestinationPath = $Path; PackageLabel = $PackageLabel }
+    if ($script:CcdcGpoRunState) { $resolveArgs.State = $script:CcdcGpoRunState }   # set by Invoke-DomainHardening so warnings reach the run log
+    $artifact = Resolve-CcdcArtifact @resolveArgs
+    return $artifact.Path
 }
 
 function Get-CcdcDraftArchiveBackupRoot {

@@ -347,6 +347,20 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 - Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
   consistency. Mocked LGPO is not proof of a real import; native PS 5.1 evidence goes through `tests/Invoke-LabSuites.sh`.
 
+### Artifact resolver and offline fallback (`Private/ArtifactResolver.ps1`)
+
+`Resolve-CcdcArtifact -Name <file> -DestinationPath <path> [-Uri <url>] [-RelativePath ...] [-LocalRoot ...] [-OfflineOnly] [-StaleAfterDays 14] [-State]` is the only
+place that downloads GPO/bundle/loader artifacts. Callers: `Get-CcdcGpoArchive` (GPO-Core/GPO-Additional/draft zips; `Invoke-DomainHardening` sets
+`$script:CcdcGpoRunState` so warnings reach the run log), `Invoke-LocalHardening -DownloadBundle/-BundleUri` (`LocalPolicy.zip`, verified afterwards by `Assert-LocalBundleCurrent`),
+and `loader.ps1` (dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
+
+- Flow: URL via `Invoke-WebRequest` (empty file = failure) -> on failure `Write-Status -Level Warning` (console and log) naming artifact, URL and error -> search local roots
+  (`Get-CcdcLocalRepoRoot`: caller roots, `CCDC_REPO_ROOT`, repo beside the module, cwd, user Desktop/Downloads/Documents/profile, `%SystemDrive%` repo folders, `%TEMP%`; each root plus up to two nested repo-named folders) for each `-RelativePath` (default: `<Name>` at the repo root) -> copy the first non-empty match to `-DestinationPath`.
+- Result object: `Source` (`Url`|`Local`), `Origin`, `Sha256`, `LastWriteTimeUtc`, `AgeDays`, `Stale`. Local use is always a warning with path, hash and age; older than `-StaleAfterDays` adds a `STALE LOCAL COPY` warning.
+  Currency of the content is still the caller's job (the bundle check and the draft-backup name checks run on the resolved file).
+- No candidate throws one message (artifact, URL failure, "no local repository copy was found", remedy). Keep the file free of module-only dependencies; message output falls back to `Write-Host` when `Write-Status` is absent.
+- Never hand-edit the generated zips to make a fallback work; rebuild them with the existing tools. Suite: `tests/ArtifactFallback.Tests.ps1` (mocked `Invoke-WebRequest`, URL OK / fail + local / fail + absent / stale / loose-path layouts).
+
 ### Section orchestrators (`Invoke-<Section>Hardening`)
 
 They all follow one pattern:
