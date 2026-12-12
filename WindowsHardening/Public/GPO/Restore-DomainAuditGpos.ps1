@@ -646,6 +646,8 @@ function Restore-DomainAuditGpos {
                 continue
             }
             $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $c -Action Restore -Spec $spec
+            # PartialFailure is intentional and must stay: when the directory SACL owner record is Missing, Corrupt or names another
+            # DC, the 3 replicated AD SACL items are not restored here and are reported as failed (never claimed as restored).
             $status = if ($r.Error -or -not $r.Valid) { 'Refused' } elseif ($r.Failed -gt 0) { 'PartialFailure' } else { 'Restored' }
             [void]$eps.Add([pscustomobject]@{ Computer = $c; Status = $status; Refreshed = $true; Restored = $r.Restored; Failed = $r.Failed; Sysmon = [string]$sy.Status; Error = $r.Error })
             if ($status -ne 'Restored') { [void]$errors.Add("endpoint ${c}: $status $($r.Error)") }

@@ -336,7 +336,22 @@ function Invoke-DomainHardening {
 
     if ($gpoReady) {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
+    $script:CcdcFirewallBaselineLinked = $false
     $script:NextStepLabel = 'Domain 4/16'
+    Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
+
+    $script:NextStepLabel = 'Domain 5/16'
+    Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
+
+    # Ordering is a safety control: audit GPO row 45 turns Windows Defender Firewall On for all profiles on every server and DC.
+    # The baseline firewall GPOs (AD allow + 'Domain Allow AD + Core + Default Block', which carries the RDP/SSH/WinRM management
+    # allow rules) are therefore linked first, so no host can process the audit GPO without the management allow rules already
+    # linked. If the firewall GPO step fails the audit GPOs are still linked; the warning below tells the operator what to check.
+    if ($auditReady -and -not $script:CcdcFirewallBaselineLinked) {
+        Write-Status -Level Warning "Advanced auditing turns Windows Defender Firewall On for all profiles on servers and DCs, but the baseline firewall GPO ('Domain Allow AD + Core + Default Block') did not link cleanly. Inbound RDP/WinRM/SSH/SMB can be cut on hosts that relied on a disabled firewall or profile-scoped allow rules. Before the next refresh, confirm the management allow rules exist or add an Any-profile allow rule, for example: New-NetFirewallRule -DisplayName 'Mgmt TCP 22' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any" -State $State
+        Add-HardeningWarning -State $State -Warning '[AUDIT GPO] Firewall baseline GPO not linked before the audit GPO turns the firewall On; verify inbound management access (GPO-CATALOG.md, Firewall management-access hazard).'
+    }
+    $script:NextStepLabel = 'Domain 6/16'
     if ($auditReady) {
         $auditParams = @{
             BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $AuditGpoSourcePath
@@ -356,12 +371,6 @@ function Invoke-DomainHardening {
     } else {
         Write-Status -Level Skip 'Advanced auditing GPOs skipped: endpoint preparation was not rollback-ready' -State $State
     }
-
-    $script:NextStepLabel = 'Domain 5/16'
-    Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
-
-    $script:NextStepLabel = 'Domain 6/16'
-    Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
     $script:NextStepLabel = 'Domain 7/16'
     Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State

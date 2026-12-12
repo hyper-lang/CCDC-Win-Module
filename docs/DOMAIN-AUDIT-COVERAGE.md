@@ -45,6 +45,11 @@ Enroll each endpoint before GPO scope. The orchestrator captures and validates a
 
 Coverage state: `delivered` means configuration is present in the spec and exported payload or startup mechanism; `externally-managed`/conditional rows require the stated product, role, owner approval, or collector gate. Static validators and stand-in suites check source accounting, packaging, and code paths only. They do not verify resultant GPO scope, event generation, OS support, role behavior, or rollback on Windows. Consult evidence notes next to affected rows and require Windows checks such as `auditpol`, `gpresult`, `wevtutil gl`, role-specific readback, and restore before claiming those behaviors verified.
 
+## Intentional limits (approved decisions)
+
+- **Replicated AD SACL restore reports `PartialFailure` when the owner record is Missing.** `Restore-AuditBaseline` only restores the three replicated AD SACL items (domain root, AdminSDHolder, Policies container) on the DC named by a Valid `adminDescription` owner record on `CN=Policies,CN=System`. If the record is Missing (no DC ever claimed it), Corrupt or Unavailable, or names another DC, those items fail with "requires this DC to be the recorded directory SACL owner; no AD security descriptor was changed" and the endpoint status is `PartialFailure`. This is intentional: the restore must never claim success for AD state this DC does not own or has no baseline for. SYSVOL and all other items still restore. Remedy: run the restore on the recorded owner DC.
+- **Firewall row 45 ordering.** The audit GPOs are linked after the baseline firewall GPOs so management allow rules are in place first; see `GPO-CATALOG.md`, "Firewall management-access hazard".
+
 ## Policy-wide decisions
 
 | Area | Selected configuration |

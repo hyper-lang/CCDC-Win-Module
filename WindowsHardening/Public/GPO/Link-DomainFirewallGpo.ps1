@@ -15,6 +15,8 @@ function Link-DomainFirewallGpo {
         # The bundled baseline previously allowed general web egress to every computer.
         # Keep browsing opt-in through Link-WebBrowsingGpo instead.
         Remove-CcdcBroadWebEgress
+        # Read by Invoke-DomainHardening before the audit GPOs (which force the firewall On) are linked.
+        $script:CcdcFirewallBaselineLinked = $true
 
     }
 }
