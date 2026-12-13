@@ -95,7 +95,6 @@
         # -- Public/Helpers/ -------------------------------------------------
         'Initialize-System'
         'Initialize-Context'
-        'Get-HardeningContext'
         'Test-Prerequisites'
         'Test-IsDomainController'
         'Get-OperatingSystemInfo'

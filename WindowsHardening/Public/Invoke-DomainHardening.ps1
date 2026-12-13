@@ -181,9 +181,9 @@ function Invoke-DomainHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 1/16'
+        $State.NextStepLabel = 'Domain 1/16'
         Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State
-        $script:NextStepLabel = 'Domain 2/16'
+        $State.NextStepLabel = 'Domain 2/16'
         Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State
     }
 
@@ -226,7 +226,7 @@ function Invoke-DomainHardening {
         }
     }
 
-    $script:NextStepLabel = 'Domain 3/16'
+    $State.NextStepLabel = 'Domain 3/16'
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
@@ -358,10 +358,10 @@ function Invoke-DomainHardening {
     if ($gpoReady) {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
     $script:CcdcFirewallBaselineLinked = $false
-    $script:NextStepLabel = 'Domain 4/16'
+    $State.NextStepLabel = 'Domain 4/16'
     Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 5/16'
+    $State.NextStepLabel = 'Domain 5/16'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
     # Ordering is a safety control: audit GPO row 45 turns Windows Defender Firewall On for all profiles on every server and DC.
@@ -372,7 +372,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Warning "Advanced auditing turns Windows Defender Firewall On for all profiles on servers and DCs, but the baseline firewall GPO ('Domain Allow AD + Core + Default Block') did not link cleanly. Inbound RDP/WinRM/SSH/SMB can be cut on hosts that relied on a disabled firewall or profile-scoped allow rules. Before the next refresh, confirm the management allow rules exist or add an Any-profile allow rule, for example: New-NetFirewallRule -DisplayName 'Mgmt TCP 22' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any" -State $State
         Add-HardeningWarning -State $State -Warning '[AUDIT GPO] Firewall baseline GPO not linked before the audit GPO turns the firewall On; verify inbound management access (GPO-CATALOG.md, Firewall management-access hazard).'
     }
-    $script:NextStepLabel = 'Domain 6/16'
+    $State.NextStepLabel = 'Domain 6/16'
     if ($auditReady) {
         $auditParams = @{
             BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $AuditGpoSourcePath
@@ -393,13 +393,13 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Advanced auditing GPOs skipped: endpoint preparation was not rollback-ready' -State $State
     }
 
-    $script:NextStepLabel = 'Domain 7/16'
+    $State.NextStepLabel = 'Domain 7/16'
     Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State
 
-    $script:NextStepLabel = 'Domain 8/16'
+    $State.NextStepLabel = 'Domain 8/16'
     Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
 
-    $script:NextStepLabel = 'Domain 9/16'
+    $State.NextStepLabel = 'Domain 9/16'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
 
     # ASR shares step 9 with the Good GPO (both Defender/endpoint policy) so the 'Domain N/16' labels are not
@@ -417,7 +417,7 @@ function Invoke-DomainHardening {
         $servers = @($selectedCoreRoleServers[$roleKey])
 
         if ($servers.Count -gt 0) {
-            $script:NextStepLabel = $definition.Step
+            $State.NextStepLabel = $definition.Step
             if ($roleKey -in @('Web', 'Mail')) {
                 Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
             } else {
@@ -436,14 +436,14 @@ function Invoke-DomainHardening {
             Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
             continue
         }
-        $script:NextStepLabel = $definition.Step
+        $State.NextStepLabel = $definition.Step
         if ($roleKey -eq 'LinuxSSH') {
             Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
         }
         Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
     }
 
-    $script:NextStepLabel = 'Domain 12/16'
+    $State.NextStepLabel = 'Domain 12/16'
     foreach ($portRule in $FirewallPortRulesToAdd) {
         Add-DomainFirewallPortRule @portRule -State $State
     }
@@ -454,7 +454,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'No additional domain firewall port rules requested' -State $State
     }
 
-    $script:NextStepLabel = 'Domain 13/16'
+    $State.NextStepLabel = 'Domain 13/16'
     if (-not $SkipSplunk -and -not $SplunkIP) {
         $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State
     }
@@ -467,7 +467,7 @@ function Invoke-DomainHardening {
     }
 
     Write-Banner 'Refresh Group Policy' -Style Inline -Log -State $State
-    $script:NextStepLabel = 'Domain 14/16'
+    $State.NextStepLabel = 'Domain 14/16'
     Invoke-HardeningOperation -State $State -OperationName 'Refresh Group Policy' -ScriptBlock {
         try {
             Invoke-CcdcGpUpdate
@@ -486,14 +486,14 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Splunk installation skipped (-SkipSplunk)' -State $State
     } else {
         if (-not $SplunkIP) { $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State }
-        $script:NextStepLabel = 'Domain 15/16'
+        $State.NextStepLabel = 'Domain 15/16'
         Install-Splunk -IP $SplunkIP -State $State
     }
 
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $script:NextStepLabel = 'Domain 16/16'
+        $State.NextStepLabel = 'Domain 16/16'
         Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State
     }
 

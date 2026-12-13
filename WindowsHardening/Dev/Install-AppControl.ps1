@@ -165,10 +165,14 @@ function Install-AppControl {
         [ValidateSet('Audit','Enforced')]
         [string]$Mode = 'Audit',
         [string]$PolicyPath,
-        [string]$PolicyUrl
+        [string]$PolicyUrl,
+        [object]$State = $null
     )
 
-    Invoke-HardeningOperation -OperationName 'Install AppControl' -ProgressMessage 'Detecting and configuring application control' -ScriptBlock {
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
+    if (-not $State.Context.OS) { $State.Context.OS = Get-OperatingSystemInfo }
+
+    Invoke-HardeningOperation -State $State -OperationName 'Install AppControl' -ProgressMessage 'Detecting and configuring application control' -ScriptBlock {
         if ($PolicyPath -and $PolicyUrl) { throw 'Specify only one of -PolicyPath and -PolicyUrl.' }
         if ($PolicyPath -and -not (Test-Path -LiteralPath $PolicyPath -PathType Leaf)) { throw "Policy file not found: $PolicyPath" }
         if ($PolicyPath -and [IO.Path]::GetExtension($PolicyPath) -notin @('.xml','.cip')) { throw '-PolicyPath must refer to a .xml or .cip policy file.' }
@@ -177,8 +181,8 @@ function Install-AppControl {
             throw "Invalid -PolicyUrl '$PolicyUrl': provide an absolute HTTP or HTTPS URL."
         }
 
-        $os = $script:HardeningContext.OS
-        if (-not $os) { throw 'Operating system facts are unavailable in HardeningContext.' }
+        $os = $State.Context.OS
+        if (-not $os) { throw 'Operating system facts are unavailable in the run state.' }
         $build = 0
         if (-not [int]::TryParse([string]$os.BuildNumber, [ref]$build)) { $build = 0 }
         $isServer = [bool]$os.IsServer -or $os.OSVersion -like 'Windows Server *'

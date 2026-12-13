@@ -17,11 +17,15 @@ function Enable-Defender {
     [CmdletBinding()]
     param(
         [ValidateSet('Audit','Enforced')]
-        [string]$Mode = 'Audit'
+        [string]$Mode = 'Audit',
+        [object]$State = $null
     )
 
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
+    if (-not $State.Context.OS) { $State.Context.OS = Get-OperatingSystemInfo }
+
     $compatible = @('Client10','Client11','Server2016','Server2019','Server2022','Server2025')
-    Invoke-HardeningOperation -OperationName 'Enable Defender' -OSCompatibility $compatible -ProgressMessage "Configuring Microsoft Defender Antivirus ($Mode mode)" -ScriptBlock {
+    Invoke-HardeningOperation -State $State -OperationName 'Enable Defender' -OSCompatibility $compatible -ProgressMessage "Configuring Microsoft Defender Antivirus ($Mode mode)" -ScriptBlock {
         $required = [Collections.Generic.List[object]]::new()
         $causes = @{}
         foreach ($cmd in 'Set-MpPreference','Get-MpPreference','Get-MpComputerStatus') {
@@ -30,7 +34,7 @@ function Enable-Defender {
         $service = Get-Service -Name WinDefend -ErrorAction SilentlyContinue
         if (-not $service) { throw 'WinDefend service does not exist; Microsoft Defender Antivirus is not installed.' }
 
-        $osFamily = $script:HardeningContext.OS.OSFamily
+        $osFamily = $State.Context.OS.OSFamily
         $skip = @{}
         if ($osFamily -in @('Server2016','Server2019')) { $skip.Tamper = 'Tamper protection is not supported on this server version.' }
         if ($osFamily -eq 'Server2016') { $skip.CFA = 'Controlled folder access is not supported on Server 2016.'; $skip.Network = 'Network protection is not supported on Server 2016.'; $skip.ASR = 'ASR rules are not supported on Server 2016.' }
