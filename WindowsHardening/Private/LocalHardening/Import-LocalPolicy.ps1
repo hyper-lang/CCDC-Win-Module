@@ -82,7 +82,10 @@ function Import-LocalPolicy {
         [Parameter(Mandatory = $true)][string]$LgpoPath,
         [string[]]$Channel = @('RegistryPolicy', 'SecurityTemplate'),
         [string]$WorkRoot,
-        [string]$GpupdatePath
+        [string]$GpupdatePath,
+        # Verified Assert-LocalBundleCurrent result. When present the payloads come from its per-section
+        # files (build-time render); without it the catalog is rendered on this host (-RenderFromCatalog).
+        $Bundle
     )
 
     if ($null -eq $Selection -or $null -eq $Selection.Selected) { throw 'Import-LocalPolicy: -Selection must be a Select-LocalSection result.' }
@@ -94,13 +97,20 @@ function Import-LocalPolicy {
     Assert-LocalImportCapture -Capture $Capture -Selection $Selection
     if (-not (Test-Path -LiteralPath $LgpoPath -PathType Leaf)) { throw "Import-LocalPolicy: LGPO executable '$LgpoPath' does not exist." }
 
-    # Render everything before touching the machine so a render error cannot
-    # leave a half-applied run.
+    # Build every payload before touching the machine so an assembly or render
+    # error cannot leave a half-applied run. A -Bundle was already verified by
+    # Assert-LocalBundleCurrent; it is not re-verified (or re-rendered) here.
+    if ($PSBoundParameters.ContainsKey('Bundle')) { Assert-LocalBundleVerified -Bundle $Bundle }
     $plan = @()
     foreach ($ch in $script:LocalImportChannelOrder) {
-        if ($Channel -cnotcontains $ch) { $plan += [pscustomobject]@{ Channel=$ch; Text=''; Reason='NotRequested' }; continue }
-        $text = if ($ch -ceq 'RegistryPolicy') { ConvertTo-LgpoRegistryText -Selection $Selection } else { ConvertTo-LgpoSecurityTemplateText -Selection $Selection }
-        $plan += [pscustomobject]@{ Channel=$ch; Text=[string]$text; Reason=$(if ([string]$text -eq '') { 'NoEntries' } else { $null }) }
+        if ($Channel -cnotcontains $ch) { $plan += [pscustomobject]@{ Channel=$ch; Bytes=$null; Reason='NotRequested' }; continue }
+        if ($PSBoundParameters.ContainsKey('Bundle')) {
+            $bytes = Get-LocalBundleChannelPayload -Bundle $Bundle -Selection $Selection -Channel $ch
+        } else {
+            $text = if ($ch -ceq 'RegistryPolicy') { ConvertTo-LgpoRegistryText -Selection $Selection } else { ConvertTo-LgpoSecurityTemplateText -Selection $Selection }
+            $bytes = if ([string]$text -eq '') { $null } else { [byte[]](ConvertTo-LocalPolicyPayloadBytes -Text ([string]$text) -Format $(if ($ch -ceq 'RegistryPolicy') { 'Registry' } else { 'SecurityTemplate' })) }
+        }
+        $plan += [pscustomobject]@{ Channel=$ch; Bytes=$bytes; Reason=$(if ($null -eq $bytes) { 'NoEntries' } else { $null }) }
     }
 
     if (-not $WorkRoot) { $WorkRoot = [IO.Path]::GetTempPath() }
@@ -116,11 +126,11 @@ function Import-LocalPolicy {
                 continue
             }
             if ($p.Channel -ceq 'RegistryPolicy') {
-                $payload = Join-Path $work 'registry.txt'; $format = 'Registry'; $flag = '/t'
+                $payload = Join-Path $work 'registry.txt'; $flag = '/t'
             } else {
-                $payload = Join-Path $work 'security.inf'; $format = 'SecurityTemplate'; $flag = '/s'
+                $payload = Join-Path $work 'security.inf'; $flag = '/s'
             }
-            [IO.File]::WriteAllBytes($payload, [byte[]](ConvertTo-LocalPolicyPayloadBytes -Text $p.Text -Format $format))
+            [IO.File]::WriteAllBytes($payload, [byte[]]$p.Bytes)
             $r = Invoke-LocalImportNative -Label "LGPO $flag ($($p.Channel))" -ExecutablePath $LgpoPath -ArgumentList @($flag, $payload)
             $r | Add-Member -NotePropertyName Channel -NotePropertyValue $p.Channel
             $r | Add-Member -NotePropertyName Reason -NotePropertyValue $null

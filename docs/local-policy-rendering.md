@@ -25,7 +25,8 @@ Golden focused PowerShell tests establish deterministic serializer bytes, not su
 
 ## Where the payloads go
 
-`Invoke-LocalHardening` renders the selected sections once, then performs one LGPO `/t` import (registry) and one `/s` import
-(security template) per run. A failed import fails the step with the LGPO output; there is no per-entry fallback. Importing the same
-payload twice is a no-op. Payloads are the catalog's text, so a `-BundlePath` bundle must equal them. Skip a channel with
+By default `Invoke-LocalHardening` imports the pre-rendered `LocalPolicy.zip` (rendered at build time by
+`tools/Build-LocalPolicyBundle.ps1`; see `local-policy-bundle.md`); with `-RenderFromCatalog` it renders the selected sections on the host. Either way it
+performs one LGPO `/t` import (registry) and one `/s` import (security template) per run. A failed import fails the step with the LGPO output; there is no per-entry fallback. Importing the same
+payload twice is a no-op. Payloads are the catalog's text, so a bundle must equal what these renderers produce (verified before any change). Skip a channel with
 `-SkipChannel RegistryPolicy|SecurityTemplate`. The import does not roll back; there is no full-run Restore.

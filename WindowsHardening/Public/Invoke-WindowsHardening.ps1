@@ -64,7 +64,13 @@ function Invoke-WindowsHardening {
     .PARAMETER PolicyPath
         Local only. Machine Registry.pol path override (tests and lab).
     .PARAMETER BundlePath
-        Local only. Generated policy bundle (zip) verified against the catalog before any change.
+        Local only. Pre-rendered policy bundle (LocalPolicy.zip) verified against the catalog before any change and imported from.
+    .PARAMETER DownloadBundle
+        Local only. Pull LocalPolicy.zip (repository URL first, local repo copy as offline fallback). This is the default when no bundle option is given.
+    .PARAMETER BundleUri
+        Local only. Alternate URL for LocalPolicy.zip; implies -DownloadBundle.
+    .PARAMETER RenderFromCatalog
+        Local only. Dev/fallback: render the policy payloads from the catalog on this host instead of importing the bundle.
     .PARAMETER AllowFixtureSections
         Local only. Include Machinery*Stub fixture sections. Never on a real machine.
     .PARAMETER GpoZipPath
@@ -131,6 +137,9 @@ function Invoke-WindowsHardening {
         [string]$LgpoPath,
         [string]$PolicyPath,
         [string]$BundlePath,
+        [switch]$DownloadBundle,
+        [string]$BundleUri,
+        [switch]$RenderFromCatalog,
         [switch]$AllowFixtureSections,
 
         # ---- domain only ----

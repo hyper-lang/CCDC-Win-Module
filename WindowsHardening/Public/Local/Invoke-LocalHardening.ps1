@@ -29,16 +29,23 @@ function Invoke-LocalHardening {
     .PARAMETER BackupPath
         Parent folder for the one-shot backup. Default: LocalBackup under the hardening log folder.
     .PARAMETER BundlePath
-        Optional generated policy bundle (zip from tools/Build-LocalPolicyBundle.ps1). It is verified against
-        catalog-derived output before startup or any change; a stale or altered bundle stops the run. The
-        selected sections are still imported as one bulk import per channel. Not the Registry.pol path (-PolicyPath).
+        Pre-rendered policy bundle (LocalPolicy.zip from tools/Build-LocalPolicyBundle.ps1) to import from. It is
+        verified against catalog-derived output before startup or any change (a stale or altered bundle stops the
+        run), then the selected sections' payloads are assembled from it and imported once per channel. Not the
+        Registry.pol path (-PolicyPath).
     .PARAMETER DownloadBundle
-        Pull LocalPolicy.zip from the repository (or -BundleUri) instead of using a local -BundlePath. If the
-        download fails, a local BYU-CCDC repo copy (LocalPolicy.zip at the repo root) is used and a warning
-        names the artifact, failure, local path and SHA-256; with no local copy the run stops before any change.
-        The pulled bundle is verified against the catalog exactly like -BundlePath, so an out-of-date local copy is rejected.
+        Pull LocalPolicy.zip from the repository (or -BundleUri) instead of using a local -BundlePath. This is the
+        DEFAULT when none of -BundlePath, -DownloadBundle, -BundleUri or -RenderFromCatalog is given. If the
+        download fails, a local BYU-CCDC repo copy (LocalPolicy.zip at the repo root, or beside the installed
+        module where loader.ps1 places it) is used and a warning names the artifact, failure, local path,
+        SHA-256 and age (a copy older than 14 days is flagged stale); with no copy the run stops before any change.
+        The pulled bundle is verified exactly like -BundlePath, so an out-of-date copy is rejected.
     .PARAMETER BundleUri
         Alternate download URL for LocalPolicy.zip; implies -DownloadBundle.
+    .PARAMETER RenderFromCatalog
+        Dev/fallback switch: skip the bundle entirely and render the LGPO payloads from the catalog on this host
+        (the pre-bundle behavior). Use it with an alternate -CatalogPath or when no bundle is obtainable. Cannot be
+        combined with -BundlePath, -DownloadBundle or -BundleUri.
     .PARAMETER AllowFixtureSections
         Include Machinery*Stub fixture sections. Never use on a real competition machine.
     .PARAMETER OptIn
@@ -95,6 +102,7 @@ function Invoke-LocalHardening {
         [string]$BundlePath,
         [switch]$DownloadBundle,
         [string]$BundleUri,
+        [switch]$RenderFromCatalog,
         [object]$State = $null
     )
 
@@ -114,11 +122,15 @@ function Invoke-LocalHardening {
     }
     Assert-LocalHardeningAllowed -State $State
 
-    # Optional generated bundle: must equal what the catalog renders now. Read-only; a stale or altered
-    # bundle stops the run here, before startup, backup, LGPO acquisition or any mutation.
+    # Pre-rendered bundle (default): must equal what the catalog renders now. Read-only; a stale or altered
+    # bundle stops the run here, before startup, backup, LGPO acquisition or any mutation. The verified
+    # bundle is the import source; -RenderFromCatalog opts out and renders on this host instead.
     $bundle = $null
     $bundleArtifact = $null
     if (($DownloadBundle -or $BundleUri) -and $BundlePath) { throw 'Use either -BundlePath or -DownloadBundle/-BundleUri, not both.' }
+    if ($RenderFromCatalog -and ($DownloadBundle -or $BundleUri -or $BundlePath)) { throw '-RenderFromCatalog cannot be combined with -BundlePath, -DownloadBundle or -BundleUri.' }
+    $defaultBundle = $false
+    if (-not $RenderFromCatalog -and -not $BundlePath -and -not $DownloadBundle -and -not $BundleUri) { $DownloadBundle = $true; $defaultBundle = $true }
     if ($DownloadBundle -or $BundleUri) {
         if (-not $BundleUri) { $BundleUri = $script:CcdcLocalPolicyBundleUri }
         $pulledDir = Join-Path ([IO.Path]::GetTempPath()) ("CCDC-LocalPolicy-" + [guid]::NewGuid().ToString('N'))
@@ -126,7 +138,11 @@ function Invoke-LocalHardening {
         $bundleArtifact = Resolve-CcdcArtifact -Name 'LocalPolicy.zip' -Uri $BundleUri -DestinationPath $BundlePath -PackageLabel 'local policy bundle' -State $State
     }
     if ($BundlePath) {
-        $bundle = Assert-LocalBundleCurrent -BundlePath $BundlePath -CatalogPath $CatalogPath
+        try { $bundle = Assert-LocalBundleCurrent -BundlePath $BundlePath -CatalogPath $CatalogPath }
+        catch {
+            if ($defaultBundle) { throw "$($_.Exception.Message) (default bundle import; pass -RenderFromCatalog to render from the catalog on this host instead.)" }
+            throw
+        }
     }
 
     Start-HardeningRun -State $State -Title 'Local Hardening' -LogPath $LogPath -PrerequisiteFailurePrefix 'Local hardening pre-flight failed'
@@ -146,7 +162,9 @@ function Invoke-LocalHardening {
     $selection = Select-LocalSection @selectArgs
     if ($bundle) {
         Assert-LocalBundleCoversSelection -Bundle $bundle -Selection $selection
-        Write-Status "Policy bundle verified against the catalog: $($bundle.Path) (SHA-256 $($bundle.Sha256))" -State $State
+        Write-Status "Policy bundle verified against the catalog: $($bundle.Path) (SHA-256 $($bundle.Sha256)); payloads are imported from the bundle" -State $State
+    } else {
+        Write-Status -Level Warning 'Rendering policy payloads from the catalog on this host (-RenderFromCatalog); no pre-rendered bundle is used.' -State $State
     }
     $preflight = Test-LocalHostPreflight -Selection $selection
     foreach ($w in @($preflight.Warnings)) { Write-Status -Level Warning $w -State $State }
@@ -239,6 +257,7 @@ function Invoke-LocalHardening {
     } else {
         Invoke-HardeningOperation -State $State -StepLabel 'Local 5/9' -OperationName 'Import Local Policy' -ScriptBlock {
             $importArgs = @{ Selection = $selection; Preflight = $preflight; Capture = $capture; LgpoPath = $lgpo; Channel = $channels }
+            if ($bundle) { $importArgs.Bundle = $bundle }
             $logImport = {
                 param($Records)
                 foreach ($r in @($Records)) {

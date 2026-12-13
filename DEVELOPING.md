@@ -338,7 +338,7 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 
 - Catalog data (`Data/LocalCatalog`) is the policy source of truth; `Private/LocalCatalog` renders it and `Private/LocalHardening` selects,
   backs up, imports, reads back and restores it. `tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
-  `-BundlePath` consumes. The catalog loop owns content; the machinery never curates it (`docs/machinery-merge-back.md`).
+  `Invoke-LocalHardening` imports by default (`-RenderFromCatalog` renders on the host instead). The catalog loop owns content; the machinery never curates it (`docs/machinery-merge-back.md`).
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
 - Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
   consistency. Mocked LGPO is not proof of a real import; native PS 5.1 evidence goes through `tests/Invoke-LabSuites.sh`.
@@ -347,8 +347,8 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 
 `Resolve-CcdcArtifact -Name <file> -DestinationPath <path> [-Uri <url>] [-RelativePath ...] [-LocalRoot ...] [-OfflineOnly] [-StaleAfterDays 14] [-State]` is the only
 place that downloads GPO/bundle/loader artifacts. Callers: `Get-CcdcGpoArchive` (GPO-Core/GPO-Additional/draft zips; `Invoke-DomainHardening` sets
-`$script:CcdcGpoRunState` so warnings reach the run log), `Invoke-LocalHardening -DownloadBundle/-BundleUri` (`LocalPolicy.zip`, verified afterwards by `Assert-LocalBundleCurrent`),
-and `loader.ps1` (dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
+`$script:CcdcGpoRunState` so warnings reach the run log), `Invoke-LocalHardening` (default / `-DownloadBundle` / `-BundleUri`: `LocalPolicy.zip`, verified afterwards by `Assert-LocalBundleCurrent` and then imported by `Import-LocalPolicy -Bundle`),
+and `loader.ps1` (`WindowsHardening.zip` and `LocalPolicy.zip`; dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
 
 - Flow: URL via `Invoke-WebRequest` (empty file = failure) -> on failure `Write-Status -Level Warning` (console and log) naming artifact, URL and error -> search local roots
   (`Get-CcdcLocalRepoRoot`: caller roots, `CCDC_REPO_ROOT`, repo beside the module, cwd, user Desktop/Downloads/Documents/profile, `%SystemDrive%` repo folders, `%TEMP%`; each root plus up to two nested repo-named folders) for each `-RelativePath` (default: `<Name>` at the repo root) -> copy the first non-empty match to `-DestinationPath`.

@@ -29,7 +29,7 @@ if (-not $Check -and -not $OutputPath) { throw 'Pass -OutputPath (build) or -Che
 $manifest = Join-Path (Split-Path -Parent $PSScriptRoot) 'WindowsHardening/WindowsHardening.psd1'
 $module = Import-Module -Name $manifest -Force -PassThru
 if ($Check) {
-    & $module { param($b, $c) Assert-LocalBundleCurrent -BundlePath $b -CatalogPath $c } $Check $CatalogPath
+    & $module { param($b, $c) Assert-LocalBundleCurrent -BundlePath $b -CatalogPath $c | Select-Object -Property * -ExcludeProperty Archive } $Check $CatalogPath
 } else {
     & $module { param($o, $c) New-LocalPolicyBundle -OutputPath $o -CatalogPath $c } $OutputPath $CatalogPath
 }
