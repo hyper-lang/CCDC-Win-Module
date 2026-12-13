@@ -187,7 +187,7 @@ records the contract it consumed. The current files differ:
 
 Update 2026-12-12: SCHEMA.md changed again (NameResolution domain counterpart folded into `CCDC v1 Domain Common Baseline`; section 8 and the section 10 table updated); its current hash above is refreshed, the accessor is unchanged.
 
-Update 2026-12-12 (SpynetReporting): SCHEMA.md changed again (DefenderBaseline row: the domain Defender Baseline SpynetReporting value is now also 2, aligned with the local catalog per user decision 2026-12-12); its current hash above is refreshed, the accessor is unchanged. The domain backup re-export carrying value 2 is still pending a lab-DC export.
+Update 2026-12-12 (SpynetReporting): SCHEMA.md changed again (DefenderBaseline row: the domain Defender Baseline SpynetReporting value is now also 2, aligned with the local catalog per user decision 2026-12-12); its current hash above is refreshed, the accessor is unchanged. The domain backup re-export carrying value 2 was completed on a lab DC (DC2022) and GPO-Core.zip now ships value 2.
 
 Merge note (2026-12-12): machinery's snapshot was re-taken at merge time and
 `docs/machinery-merge-back.md` now records the current hashes above. SCHEMA.md changed since the

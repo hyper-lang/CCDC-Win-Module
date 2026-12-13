@@ -325,7 +325,7 @@
     "Key": "Software\\Policies\\Microsoft\\Windows Defender\\Spynet",
     "ValueName": "SpynetReporting",
     "Type": "REG_DWORD",
-    "Data": 1
+    "Data": 2
   },
   {
     "Gpo": "CCDC v1 Defender Baseline",
