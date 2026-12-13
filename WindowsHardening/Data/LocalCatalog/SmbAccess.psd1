@@ -4,12 +4,12 @@
     Title             = 'SMB Access'
     Description       = 'Disables the SMB1 server protocol, keeps SMB2/SMB3 on, and requires SMB signing. The legacy EnableSecuritySignature value is retained for frozen step 6 parity but is ignored by SMB2 and later.'
     Purpose           = 'SMB server hardening on a member or standalone machine: removes the SMB1 attack surface and requires signing. This does not change SSH, RDP or WinRM, but may reject SMB clients or scored services that cannot sign or depend on anonymous access.'
-    DomainCounterpart = @('CCDC v1 SMB Access')
+    DomainCounterpart = @('CCDC v1 SMB Access', 'CCDC v1 Domain Common Baseline')
     FrozenSteps       = @(6)
     Channels          = @('RegistryPolicy', 'SecurityTemplate')
     Gate              = 'None'
     DefaultEnabled    = $true
-    ApplySemantics    = 'Default: applied on every local hardening run unless the operator skips the SmbAccess section (for example when a non-signing SMB client must keep working). The domain counterpart CCDC v1 SMB Access does not set SMB1/SMB2; only the signing values overlap CCDC v1 Domain Common Baseline. Precedence: on domain members the domain GPO wins over local policy.'
+    ApplySemantics    = 'Default: applied on every local hardening run unless the operator skips the SmbAccess section (for example when a non-signing SMB client must keep working). The domain counterpart CCDC v1 SMB Access does not set SMB1/SMB2. Overlap is declared against two domain GPOs: CCDC v1 Domain Common Baseline also sets both signing values and the RestrictAnonymous, RestrictAnonymousSAM, EveryoneIncludesAnonymous and RestrictNullSessAccess values (see the domain precedence of each entry), and CCDC v1 SMB Access sets the anonymous-access values and the Guest account. Precedence: on domain members the domain GPO wins over local policy.'
     Verification      = 'Read-only: LGPO /parse and registry reads of LanmanServer SMB1, SMB2 and signing values; Lsa RestrictAnonymous, RestrictAnonymousSAM and EveryoneIncludesAnonymous; LanmanServer RestrictNullSessAccess; plus a security-template export/readback for System Access EnableGuestAccount. Reports NoEvidence where a read cannot run. Stored policy, live values, service activation, and demonstrated behavior remain distinct; verification never mutates or downloads.'
     BackupKeys        = @('HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa')
     Entries           = @(

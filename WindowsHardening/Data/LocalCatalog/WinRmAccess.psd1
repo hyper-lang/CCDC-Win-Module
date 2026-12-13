@@ -14,7 +14,7 @@
     DisplayName       = 'CCDC v1 Local WinRM Access'
     Title             = 'WinRM Access'
     Description       = 'Channel-gated WinRM close-down (frozen step 9, WinRM part): turns off WinRM service auto-configuration through local policy.'
-    Purpose           = 'Optional counterpart of CCDC v1 WinRM Access, which preserves WinRM. Here the operator can choose to stop WinRM from auto-configuring listeners on a machine where it is not needed. Never applied by default.'
+    Purpose           = 'Optional counterpart of CCDC v1 WinRM Access, which preserves WinRM. Here the operator can choose to stop WinRM from auto-configuring listeners on a machine where it is not needed. Never applied by default. This conflicts with the domain GPO by design: the domain script asks the operator about remote management and the domain GPO keeps WinRM available, while local deny/off is the standalone posture when this opt-in section is selected.'
     DomainCounterpart = @('CCDC v1 WinRM Access')
     FrozenSteps       = @(9)
     Channels          = @('RegistryPolicy')
@@ -43,7 +43,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'AllowAutoConfig policy is honored.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'AllowAutoConfig policy is honored.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 WinRM Access'); Interaction = 'CCDC v1 WinRM Access sets AllowAutoConfig (with IPv4Filter, IPv6Filter and WinRM Start) to keep WinRM open. On domain members the domain GPO wins over local policy, so this entry only takes effect on standalone machines or where that GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 WinRM Access'); Interaction = 'CCDC v1 WinRM Access sets AllowAutoConfig (with IPv4Filter, IPv6Filter and WinRM Start) to keep WinRM open. On domain members the domain GPO wins over local policy, so this entry only takes effect on standalone machines or where that GPO is not linked. Intentional per-role divergence, not a defect: the domain script asks the operator about remote management and the domain GPO keeps WinRM available, while local deny/off is the standalone posture when this opt-in section is selected.' }
             Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'OptIn'
