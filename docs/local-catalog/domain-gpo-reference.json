@@ -629,7 +629,7 @@
     "Key": "System\\CurrentControlSet\\Control\\Lsa",
     "ValueName": "RunAsPPL",
     "Type": "REG_DWORD",
-    "Data": 1
+    "Data": 2
   },
   {
     "Gpo": "CCDC v1 Domain Common Baseline",
