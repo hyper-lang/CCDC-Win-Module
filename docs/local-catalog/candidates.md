@@ -92,7 +92,7 @@ the lab and comes from the module's own `Server2016` branches, not from a test.
 | D6 | `...\Scan` DisableRemovableDriveScanning = 0 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | Low risk; scans USB media. Catalog entry: `DefenderBaseline.ScanDisableRemovableDriveScanning`. |
 | D7 | `...\Scan` DisableHeuristics = 0 (DWORD) | RP | Accept-OptIn | SCORED | S | Defender Baseline | Heuristic detection raises false-positive risk. Catalog entry: `DefenderBaseline.ScanDisableHeuristics`. |
 | D8 | `...\Scan` DisableArchiveScanning = 0 (DWORD) | RP | Accept-OptIn | - | S | none | Module `Enable-Defender` sets this preference; not in the domain baseline. Catalog entry: `DefenderBaseline.ScanDisableArchiveScanning`. |
-| D9 | `...\Spynet` SpynetReporting = 2 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | **RESOLVED (user decision 2026-12-12):** Advanced MAPS (2), matching the module `Enable-Defender`; this intentionally differs from the domain Defender Baseline value 1 (Basic MAPS), and the domain GPO still wins on domain members. Needs internet; harmless offline. Catalog entry: `DefenderBaseline.SpynetReportingAdvanced` (renamed from `SpynetReportingBasic`). |
+| D9 | `...\Spynet` SpynetReporting = 2 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | **RESOLVED (user decision 2026-12-12):** Advanced MAPS (2), matching the module `Enable-Defender`; the domain Defender Baseline value is now also 2 (Advanced MAPS) per the same user decision, so domain and local are aligned; the domain GPO still wins on domain members. Needs internet; harmless offline. Catalog entry: `DefenderBaseline.SpynetReportingAdvanced` (renamed from `SpynetReportingBasic`). |
 | D10 | `...\Spynet` DisableBlockAtFirstSeen = 0 (DWORD) | RP | Accept-OptIn | SCORED | P | Defender Baseline | Cloud block at first sight; needs MAPS and may not be honored by the 2016 inbox engine (unverified). Catalog entry: `DefenderBaseline.SpynetDisableBlockAtFirstSeen` |
 | D11 | `Software\Policies\Microsoft\Windows Defender` PUAProtection = 1 (DWORD) | RP | Accept-OptIn | SCORED | P | none | Blocks "potentially unwanted" admin tools the operators may use. Module uses Enabled (or AuditMode); 2016 behavior unverified. Catalog entry: `DefenderBaseline.PuaProtectionEnabled` |
 | D12 | `...\Exclusions` DisableAutoExclusions = 0 (DWORD) | RP | Accept-OptIn | - | S | Defender Baseline | Keeps automatic server-role exclusions, protecting scored service performance. Mirrors domain. Catalog entry: `DefenderBaseline.ExclusionsKeepAutoExclusions` |
@@ -171,7 +171,7 @@ This measured catalog-specific production total (1,592) now exceeds the original
 future size estimate must include the accessor/validator, not just `.psd1`
 data.
 
-**D9 resolved (user decision 2026-12-12):** `DefenderBaseline.SpynetReportingAdvanced` sets SpynetReporting=2 (Advanced MAPS), matching the module `Enable-Defender`. The domain Defender Baseline GPO keeps 1 (Basic MAPS); on domain members the domain GPO wins.
+**D9 resolved (user decision 2026-12-12):** `DefenderBaseline.SpynetReportingAdvanced` sets SpynetReporting=2 (Advanced MAPS), matching the module `Enable-Defender`. The domain Defender Baseline GPO is now also 2 (Advanced MAPS) per the same user decision, so domain and local are aligned; on domain members the domain GPO wins.
 
 
 ## Technical source review and recorded decisions
@@ -181,7 +181,7 @@ data.
 - Guest: [Microsoft SMB guest-access guidance](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-interception-defense?tabs=group-policy) recommends disabling guest access where it is not already disabled by default. The catalog entry only disables the built-in Guest account, does not alter Administrator/operator accounts, has `RequiresReboot=false` (no reboot is forced by this catalog), and is Untested. That field does not claim immediate account-state activation or demonstrated Guest-authentication behavior.
 - **Decision 2026-12-11 (default-on accepted):** the user accepted default-on for CommonBaseline and SmbAccess as worth the risk. Six SmbAccess entries are labeled **High** breakage risk in catalog data (accepted risk, keep default-on): `SmbAccess.SigningRequire`, `SmbAccess.RestrictAnonymous`, `SmbAccess.RestrictAnonymousSam`, `SmbAccess.EveryoneExcludesAnonymous`, `SmbAccess.RestrictNullSessAccess`, `SmbAccess.GuestAccountDisabled`. Values, gates and defaults are unchanged. Validator exception: `BreakageRisk.AcceptedDefaultOn = $true` with the text `Accepted risk, keep default-on`.
 - **X6-X8 (LLMNR/mDNS/WPAD) resolved for the local path (user decision 2026-12-12):** disabled by the default-on `NameResolution` section. **Also closed on the domain side (folded into `CCDC v1 Domain Common Baseline`, user decision 2026-12-12, option (i)):** the four values are in the Common Baseline backup (`Data/NameResolutionGpoSpec.psd1`, documented in GPO-CATALOG.md; import-tested on DC2019), so domain members get them from the domain GPO and the local section covers non-domain machines.
-- D9 resolved (2026-12-12): `SpynetReporting=2` (Advanced MAPS), matching the module; the domain GPO value 1 is unchanged.
+- D9 resolved (2026-12-12): `SpynetReporting=2` (Advanced MAPS), matching the module; the domain GPO value is now also 2 (aligned).
 
 ## 5. Summary of decisions
 

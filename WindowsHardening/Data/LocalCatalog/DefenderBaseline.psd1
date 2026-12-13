@@ -224,7 +224,7 @@
             Type            = 'REG_DWORD'
             Data            = 2
             Effect          = 'Sets Microsoft MAPS cloud reporting to Advanced (2), the same level the module Enable-Defender sets.'
-            SafetyRationale = 'OptIn only. User decision 2026-12-12: SpynetReporting=2 (Advanced MAPS), matching the module Enable-Defender (MAPSReporting Advanced). This intentionally differs from the domain Defender Baseline value 1 (Basic MAPS); on domain members the domain GPO still wins over local policy. Pinning 2 keeps policy from holding MAPS below the Advanced level the module sets. Needs internet for cloud lookups and is harmless offline; Advanced sends additional file-level metadata to Microsoft.'
+            SafetyRationale = 'OptIn only. User decision 2026-12-12: SpynetReporting=2 (Advanced MAPS), matching the module Enable-Defender (MAPSReporting Advanced). This now matches the domain Defender Baseline value, also 2 (Advanced MAPS) per the same user decision; domain and local are aligned. On domain members the domain GPO still wins over local policy. Pinning 2 keeps policy from holding MAPS below the Advanced level the module sets. Needs internet for cloud lookups and is harmless offline; Advanced sends additional file-level metadata to Microsoft.'
             BreakageRisk    = @{ Level = 'Low'; Text = 'Advanced MAPS sends more cloud telemetry to Microsoft than Basic (a data-egress consideration). Offline hosts see no change.' }
             RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
             OsSupport       = @{
@@ -235,7 +235,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value but to 1 (Basic); the local value is 2 (Advanced) by user decision. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value, also 2 (Advanced), per user decision 2026-12-12; domain and local are aligned. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'OptIn'

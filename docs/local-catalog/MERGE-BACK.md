@@ -182,10 +182,12 @@ records the contract it consumed. The current files differ:
 <!-- hashes -->
 | Source | Previous machinery snapshot | Current (merged) |
 |---|---|---|
-| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | ``0c9e81bf2e3930de871b12ccdc38a5fae29852fe33c9d63c8fe9f55337d4453a` |
+| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `ea5213c55da1c475d073519d470eb159504a196e52d05154616c8fd9f9b9614a` |
 | `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `7f8d07eb9368afd28e473bfcf16adb5e24c7bd608c633f1690b3ec3c3aabc0ec` |
 
 Update 2026-12-12: SCHEMA.md changed again (NameResolution domain counterpart folded into `CCDC v1 Domain Common Baseline`; section 8 and the section 10 table updated); its current hash above is refreshed, the accessor is unchanged.
+
+Update 2026-12-12 (SpynetReporting): SCHEMA.md changed again (DefenderBaseline row: the domain Defender Baseline SpynetReporting value is now also 2, aligned with the local catalog per user decision 2026-12-12); its current hash above is refreshed, the accessor is unchanged. The domain backup re-export carrying value 2 is still pending a lab-DC export.
 
 Merge note (2026-12-12): machinery's snapshot was re-taken at merge time and
 `docs/machinery-merge-back.md` now records the current hashes above. SCHEMA.md changed since the
