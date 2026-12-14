@@ -337,7 +337,7 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 ### Local path development notes
 
 - Catalog data (`Data/LocalCatalog`) is the policy source of truth; `Private/LocalCatalog` renders it and `Private/LocalHardening` selects,
-  backs up, imports, reads back and restores it. `tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
+  backs up, imports, reads back and restores it. `/home/Public/build-tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
   `Invoke-LocalHardening` imports by default (`-RenderFromCatalog` renders on the host instead). The catalog loop owns content; the machinery never curates it (`docs/machinery-merge-back.md`).
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
 - Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
@@ -640,7 +640,7 @@ The source of truth is the section data under `WindowsHardening/Data/LocalCatalo
 [frozen step disposition](docs/local-catalog/step-disposition.md) (data: `StepDisposition.psd1`) before changing entries.
 The accessor `Private/LocalCatalog/Get-LocalCatalog.ps1` is the single copy, is loaded by the module and is not exported.
 `CATALOG.md` is generated, never hand-edited. The generated bundle `LocalPolicy.zip` is rebuilt with
-`tools/Build-LocalPolicyBundle.ps1 -OutputPath ./LocalPolicy.zip` (verify with `-Check`) after any catalog change.
+`/home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath ./LocalPolicy.zip` (verify with `-Check`) after any catalog change.
 
 Catalog-data suites run with `tests/Run-CatalogSuites.ps1` (for example `-Suite CatalogDoc`); machinery suites run with
 `tests/Run-StandaloneSuites.ps1`. The `tests/` folder is not tracked in this repository. These suites test catalog data, rendering and

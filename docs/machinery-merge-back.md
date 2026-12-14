@@ -36,7 +36,7 @@ No LocalCatalog fixture or accessor change was needed, so none was added. Re-run
 1. Copy the catalog data files into `WindowsHardening/Data/LocalCatalog` and remove the four `Machinery*Stub` files; do not edit catalog content here.
 2. Re-snapshot `Get-LocalCatalog.ps1` into `Private/LocalCatalog` and keep only the machinery additions (strict preflight, SecurityTemplate backup enumeration); update the hashes above.
 3. Run `Assert-LocalCatalogReady` against the real data, then the LocalCatalog, PolicyRender, LocalBundle, LocalVerify, SectionRestore, LocalEntry and ModuleSurface suites on pwsh 7 and native PowerShell 5.1.
-4. Rebuild the generated bundle with `tools/Build-LocalPolicyBundle.ps1` (manual, reviewed; no push without the user's approval).
+4. Rebuild the generated bundle with `/home/Public/build-tools/Build-LocalPolicyBundle.ps1` (manual, reviewed; no push without the user's approval).
 5. Not done at merge: real import and readback on lab VMs (task 17) is still required; fixture or mocked results are not approved fixture coverage and do not prove policy evidence.
 
 ## Step-disposition divergences (resolved at merge)
@@ -50,7 +50,7 @@ gaps, not applied hardening.
 ## Operator surface covered by these docs
 
 `Invoke-WindowsHardening` (role dispatcher), `Invoke-LocalHardening`, `Test-LocalHardening`, `Restore-LocalHardeningSection` and
-`tools/Build-LocalPolicyBundle.ps1`; `-BundlePath` consumes a bundle on the first three entry points. There is no full-run Restore.
+`/home/Public/build-tools/Build-LocalPolicyBundle.ps1`; `-BundlePath` consumes a bundle on the first three entry points. There is no full-run Restore.
 
 Delta note (re-snapshot): the accessor was re-copied from upstream, adopting the stricter evidence-artifact regex (reference must be a file name containing result/transcript/run-log with a .txt/.log/.json/.csv/.md extension). The only local difference is the SecurityTemplate Registry Values backup enumeration extension. Stub data needed no changes; LocalCatalog and ModuleSurface pass on pwsh 7 and native PS 5.1 (evidence: `ralph/evidence/*-ps51.log`).
 

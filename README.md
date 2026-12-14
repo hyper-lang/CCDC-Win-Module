@@ -316,7 +316,7 @@ Invoke-LocalHardening -NoPrompt -SplunkIP 10.0.0.5 -OptIn StrictAuth -SkipSectio
 Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -LgpoPath C:\Tools\LGPO.exe
 Test-LocalHardening -OptIn StrictAuth -SkipSection SmbAccess
 Restore-LocalHardeningSection -BackupPath $backupFolder -Section CommonBaseline -WhatIf
-pwsh tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
+pwsh /home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
 Invoke-LocalHardening -BundlePath .\LocalPolicy.zip
 Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this host instead of importing the bundle
 ```
@@ -334,7 +334,7 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
   auditpol backup, per-section registry state). It is a manual escape hatch. See `docs/local-section-restore.md`.
 - **Verification.** `Test-LocalHardening` is read-only and reports `Applied`, `Mismatch`, `NoEvidence`, `Unavailable` or `Excluded`.
   `Applied` is readback only, not proof of runtime behaviour. Live registry value and stored policy are checked independently.
-- **Bundle (default import path).** The catalog is rendered at build time into `LocalPolicy.zip` (`tools/Build-LocalPolicyBundle.ps1`); at run time
+- **Bundle (default import path).** The catalog is rendered at build time into `LocalPolicy.zip` (`/home/Public/build-tools/Build-LocalPolicyBundle.ps1`); at run time
   the verified bundle is imported. With no bundle option `Invoke-LocalHardening` behaves as `-DownloadBundle`: `LocalPolicy.zip` from the repository,
   falling back to a local repo copy when offline (see Offline fallback; `loader.ps1` places a copy beside the installed module). `-BundlePath` names a zip
   explicitly, `-BundleUri` an alternate URL, and `-RenderFromCatalog` is the dev/fallback switch that renders from the catalog on the host. A stale or

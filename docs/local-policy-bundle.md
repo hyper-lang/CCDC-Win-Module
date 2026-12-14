@@ -1,6 +1,6 @@
 # Generated local policy bundle
 
-`tools/Build-LocalPolicyBundle.ps1` builds one zip from the local catalog. It is generated, never hand-edited, and
+`/home/Public/build-tools/Build-LocalPolicyBundle.ps1` builds one zip from the local catalog. It is generated, never hand-edited, and
 rebuilt/committed manually like `GPO-Core.zip` / `GPO-Additional.zip`. The tool sits outside `WindowsHardening/Public`,
 `Private` and `Dev`, so the module never auto-loads it. It does not commit, push or touch an existing archive unless
 `-OutputPath` names it. `-Check <zip>` verifies a bundle and writes nothing.
@@ -21,7 +21,7 @@ JSON, ordinal ordering, no timestamps, fixed 1980 zip times, stored entries.
 
 ## Build-time render vs runtime import
 
-The catalog is rendered at **build time**: `tools/Build-LocalPolicyBundle.ps1` runs the module serializers
+The catalog is rendered at **build time**: `/home/Public/build-tools/Build-LocalPolicyBundle.ps1` runs the module serializers
 (`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`) once and writes `LocalPolicy.zip`, which is committed like
 `GPO-Core.zip`. At **run time** `Invoke-LocalHardening` imports the zip; it does not re-render the catalog on every box.
 The serializers stay in the module for two reasons: the builder runs them, and `-RenderFromCatalog` (the dev/fallback
@@ -58,13 +58,13 @@ An `-Bundle` that was not verified (no object or SHA-256) is rejected. The impor
 
 ## Rebuild
 
-`pwsh tools/Build-LocalPolicyBundle.ps1 -OutputPath <path>.zip`, then review and commit manually after approval.
+`pwsh /home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath <path>.zip`, then review and commit manually after approval.
 
 ## Operator quick reference
 
 ```powershell
-pwsh tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
-pwsh tools/Build-LocalPolicyBundle.ps1 -Check .\LocalPolicy.zip
+pwsh /home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
+pwsh /home/Public/build-tools/Build-LocalPolicyBundle.ps1 -Check .\LocalPolicy.zip
 Invoke-LocalHardening                              # default: pull/resolve LocalPolicy.zip and import it
 Invoke-LocalHardening -BundlePath .\LocalPolicy.zip # explicit bundle
 Invoke-LocalHardening -RenderFromCatalog           # dev fallback: render on this host
