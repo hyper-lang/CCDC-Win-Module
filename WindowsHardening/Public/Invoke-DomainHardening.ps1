@@ -402,6 +402,16 @@ function Invoke-DomainHardening {
     $State.NextStepLabel = 'Domain 9/16'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
 
+    # Best-effort local Defender enable on this DC, attempted only after the Defender Baseline GPO link step above.
+    # Enable-Defender defaults to -Mode Audit and stands down when another AV is active; a skip or failure is
+    # logged and never stops the run.
+    try {
+        $State.NextStepLabel = 'Domain 9/16'
+        Enable-Defender -State $State
+    } catch {
+        Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
+    }
+
     # ASR shares step 9 with the Good GPO (both Defender/endpoint policy) so the 'Domain N/16' labels are not
     # renumbered. Advanced auditing (above) replaced the legacy Link-DomainAuditGpo step.
     if ($SkipAsr) {

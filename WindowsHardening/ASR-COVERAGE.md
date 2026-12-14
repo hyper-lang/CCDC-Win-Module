@@ -80,7 +80,7 @@ Not configurable by Group Policy. Known gap: a local admin or attacker with suff
 
 Defender Antivirus must be primary and active, with real-time protection on and cloud-delivered protection on (required for the prevalence, obfuscated-script and ransomware rules).
 
-**Decision: check-and-warn. Enable-Defender is NOT wired into the orchestrators, and is not silently skipped.** `Test-DomainAsrPrerequisite` (`Public/GPO/AsrGpoHelpers.ps1`) runs and emits a Warning status line for every gap. It never throws for a prerequisite gap; the ASR link still proceeds.
+**Decision: check-and-warn for prerequisites; Enable-Defender is wired as a best-effort step (reverses the 2026-12-02 decision; user-directed 2026-12-14).** `Test-DomainAsrPrerequisite` (`Public/GPO/AsrGpoHelpers.ps1`) runs and emits a Warning status line for every gap. It never throws for a prerequisite gap; the ASR link still proceeds.
 
 Checks:
 - `CCDC v1 Defender Baseline` exists and is linked and enabled at the domain root (this GPO delivers RTP on, MAPS/cloud level, Block at First Sight, network protection domain-wide, before ASR).
@@ -88,13 +88,13 @@ Checks:
 - Missing Defender cmdlets are warned about, not ignored.
 - Tamper Protection is reported informationally. It is not GPO-configurable (Intune/Defender portal only): known gap.
 
-Why Enable-Defender is not wired:
+Why Enable-Defender was originally not wired (historical; still true of its limits):
 - It is local-only (applies to the DC, not domain servers).
 - It reads stale `$script:HardeningContext` instead of `-State`.
 - It applies all 19 ASR rules locally in one mode, including Webshell, contradicting the approved per-rule modes; GPO policy values override local preferences anyway.
 - It wrongly claims ASR is unsupported on Server 2016.
 - The domain-wide prerequisites are already delivered by the Defender Baseline GPO.
-Enable-Defender.ps1 is left unmodified (out of scope).
+Since 2026-12-14 `Invoke-DomainHardening` calls `Enable-Defender` (default `-Mode Audit`) on the DC right after the Defender Baseline GPO link step, and `Invoke-LocalHardening` calls it right after the bulk policy import. Both calls are best-effort: a skip or failure is logged and the run continues. `Enable-Defender` first gates on the active antivirus (SecurityCenter2 productState plus `Get-MpComputerStatus`): an active third-party AV with Defender passive means it stands down (skipped, nothing changed); no registered or active AV fails safe; otherwise it proceeds. Its local ASR preferences are still overridden by the ASR GPO where that GPO applies.
 
 ## Audit-tree overlap
 

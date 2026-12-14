@@ -1,5 +1,5 @@
 # Helpers for the Domain ASR GPO (spec loading and Defender prerequisite check-and-warn).
-# DECISION: Enable-Defender is NOT wired. Prerequisites are checked and warned about only.
+# Prerequisites are checked and warned about only here; the orchestrators call Enable-Defender separately (best-effort, 2026-12-14).
 # See WindowsHardening/ASR-COVERAGE.md "Prerequisites".
 
 function Get-CcdcAsrSpec {

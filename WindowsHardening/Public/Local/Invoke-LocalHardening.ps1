@@ -282,6 +282,16 @@ function Invoke-LocalHardening {
         }
     }
 
+    # Best-effort Defender enable, attempted after the bulk import (which applies the DefenderBaseline section when
+    # opted in with -OptIn Defender). Enable-Defender defaults to -Mode Audit and stands down when another AV is
+    # active; a skip or failure is logged and never stops the run.
+    try {
+        $State.NextStepLabel = 'Local 5/9'
+        Enable-Defender -State $State
+    } catch {
+        Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
+    }
+
     if ($SkipSplunk) {
         Write-Status -Level Skip 'Splunk configuration skipped (-SkipSplunk)' -State $State
     } else {
