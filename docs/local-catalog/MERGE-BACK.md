@@ -24,7 +24,7 @@ fail, update this document in the same change.
 | Status | Machinery tasks |
 |---|---|
 | done | 5 dispatcher, 4 local entry, 34 LGPO acquisition, 32 selection, 36 loud import, 11 readback, 12 SSH22 firewall, 13 skips and legacy-step disposition, 47 one-shot backup, 29 catalog snapshot, 43 renderer native bytes |
-| inProgress | 14 bundle publishing (`tools/Build-LocalPolicyBundle.ps1`, `docs/local-policy-bundle.md` exist) |
+| inProgress | 14 bundle publishing (`/home/Public/build-tools/Build-LocalPolicyBundle.ps1`, `docs/local-policy-bundle.md` exist) |
 | blocked | 20 section restore (code and pwsh 7 tests exist; native evidence moved to 48) |
 | backlog | 15 docs, 39 lab procedure, 48 native restore evidence, 17 real native imports/reruns/restore (needs the user's go), 16 and 18 closure |
 

@@ -29,7 +29,7 @@ function Invoke-LocalHardening {
     .PARAMETER BackupPath
         Parent folder for the one-shot backup. Default: LocalBackup under the hardening log folder.
     .PARAMETER BundlePath
-        Pre-rendered policy bundle (LocalPolicy.zip from tools/Build-LocalPolicyBundle.ps1) to import from. It is
+        Pre-rendered policy bundle (LocalPolicy.zip from Build-LocalPolicyBundle.ps1) to import from. It is
         verified against catalog-derived output before startup or any change (a stale or altered bundle stops the
         run), then the selected sections' payloads are assembled from it and imported once per channel. Not the
         Registry.pol path (-PolicyPath).

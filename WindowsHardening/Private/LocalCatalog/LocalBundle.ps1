@@ -10,7 +10,7 @@
 #   sections/<SectionId>/security.inf  LGPO /s template for the section's SecurityTemplate entries
 #
 # The per-section payloads are the import source. The catalog is rendered at
-# BUILD time (tools/Build-LocalPolicyBundle.ps1); at run time
+# BUILD time (Build-LocalPolicyBundle.ps1); at run time
 # Import-LocalPolicy -Bundle assembles one registry payload and one security
 # template per channel from the selected sections' files (entries the
 # selection dropped, e.g. for OS support, are left out) and imports each once.
@@ -369,15 +369,15 @@ function Assert-LocalBundleCurrent {
 
     $expected = New-LocalBundleModel -CatalogPath $CatalogPath
     if ([string]$parsed.provenance.catalogSha256 -cne [string]$expected.Manifest.provenance.catalogSha256) {
-        throw "Policy bundle rejected (stale): it was built from a different catalog than '$($expected.CatalogPath)'. Rebuild it with tools/Build-LocalPolicyBundle.ps1."
+        throw "Policy bundle rejected (stale): it was built from a different catalog than '$($expected.CatalogPath)'. Rebuild it with Build-LocalPolicyBundle.ps1."
     }
     $expectedNames = @($expected.Files | ForEach-Object { $_.Path })
     $actualNames = @(Sort-LocalBundleOrdinal -Items @($archive.Values | ForEach-Object { $_.Name }))
-    if (($expectedNames -join '|') -cne ($actualNames -join '|')) { throw 'Policy bundle rejected: its file set does not match catalog-derived output. Rebuild it with tools/Build-LocalPolicyBundle.ps1.' }
+    if (($expectedNames -join '|') -cne ($actualNames -join '|')) { throw 'Policy bundle rejected: its file set does not match catalog-derived output. Rebuild it with Build-LocalPolicyBundle.ps1.' }
     foreach ($f in $expected.Files) {
         $got = $archive[$f.Path.ToLowerInvariant()].Bytes
         if ((Get-LocalBundleSha256 -Bytes $got) -cne (Get-LocalBundleSha256 -Bytes $f.Bytes)) {
-            throw "Policy bundle rejected: '$($f.Path)' differs from catalog-derived output. Rebuild it with tools/Build-LocalPolicyBundle.ps1."
+            throw "Policy bundle rejected: '$($f.Path)' differs from catalog-derived output. Rebuild it with Build-LocalPolicyBundle.ps1."
         }
     }
     return [pscustomobject]@{
