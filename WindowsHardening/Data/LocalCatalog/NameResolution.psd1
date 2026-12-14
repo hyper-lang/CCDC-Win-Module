@@ -95,7 +95,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-srv2019/RESULT.md' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
