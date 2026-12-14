@@ -193,7 +193,7 @@ function ConvertTo-LocalBundleReadme {
     $nl = "`n"
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.Append("# Local policy bundle$nl$nl")
-    [void]$sb.Append("Generated from the local catalog by tools/Build-LocalPolicyBundle.ps1. Never hand-edit: the runner rejects a bundle that differs from catalog-derived output.$nl$nl")
+    [void]$sb.Append("Generated from the local catalog by Build-LocalPolicyBundle.ps1. Never hand-edit: the runner rejects a bundle that differs from catalog-derived output.$nl$nl")
     [void]$sb.Append("- Per-section payloads are the import source: the catalog is rendered at build time, and at run time the selected sections' payloads are assembled from this bundle and imported once per channel (LGPO /t registry policy, LGPO /s security template). -RenderFromCatalog is the dev fallback that renders on the host instead.$nl")
     [void]$sb.Append("- Section selection follows the catalog gates: default sections apply, OptIn:<Switch> sections need -OptIn, access-channel sections need -AccessRestriction.$nl")
     [void]$sb.Append("- On a domain member the domain GPO takes precedence over local policy.$nl")
@@ -266,7 +266,7 @@ function New-LocalBundleModel {
     $manifest = [ordered]@{
         format = $script:LocalBundleFormat
         version = $script:LocalBundleVersion
-        generator = 'tools/Build-LocalPolicyBundle.ps1'
+        generator = 'Build-LocalPolicyBundle.ps1'
         provenance = [ordered]@{ source = 'WindowsHardening/Data/LocalCatalog'; catalogSha256 = $catalogSha; catalogFiles = $catalogFiles }
         channels = [string[]]@('RegistryPolicy', 'SecurityTemplate')
         held = [string[]]@('AuditPolicy', 'ASR')

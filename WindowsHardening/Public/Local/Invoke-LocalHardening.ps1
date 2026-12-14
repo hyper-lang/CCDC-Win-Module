@@ -49,7 +49,7 @@ function Invoke-LocalHardening {
     .PARAMETER AllowFixtureSections
         Include Machinery*Stub fixture sections. Never use on a real competition machine.
     .PARAMETER OptIn
-        Opt-in catalog sections to apply (for example StrictAuth, LsaProtection, Defender). Off by default.
+        Opt-in catalog sections to apply (for example StrictAuth, LsaProtection). Off by default.
     .PARAMETER SkipSection
         Catalog sections to leave out. Skips beat opt-ins.
     .PARAMETER SkipChannel
@@ -282,8 +282,8 @@ function Invoke-LocalHardening {
         }
     }
 
-    # Best-effort Defender enable, attempted after the bulk import (which applies the DefenderBaseline section when
-    # opted in with -OptIn Defender). Enable-Defender defaults to -Mode Audit and stands down when another AV is
+    # Best-effort Defender enable, attempted after the bulk import (which applies the default-on DefenderBaseline
+    # section). Enable-Defender defaults to -Mode Audit and stands down when another AV is
     # active; a skip or failure is logged and never stops the run.
     try {
         $State.NextStepLabel = 'Local 5/9'

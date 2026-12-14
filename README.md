@@ -321,8 +321,8 @@ Invoke-LocalHardening -BundlePath .\LocalPolicy.zip
 Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this host instead of importing the bundle
 ```
 
-- **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection|Defender` adds
-  opt-in sections; `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
+- **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection` adds
+  opt-in sections (`DefenderBaseline` is default-on; see its third-party AV warning in `docs/local-catalog/CATALOG.md`); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
   work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
   `-AccessRestriction RDP|WinRM|SSH` does.
 - **SSH and management ports.** SSH TCP 22 is allowed and verified before the firewall is restricted, and 3389, 5985 and 5986 allows are

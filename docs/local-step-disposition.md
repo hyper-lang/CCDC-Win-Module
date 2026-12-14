@@ -61,7 +61,7 @@ the domain path also uses, called once, never copied; **Direct** = direct mechan
   `Invoke-DomainHardening` (domain controller) or `Invoke-LocalHardening` (everything else). Missing or contradictory facts stop the
   run before anything starts. `-Role Domain|Local` asserts the role and throws on a mismatch; Local on a domain controller is always
   refused. Parameters for the other role are rejected, not ignored.
-- Opt-ins: `-OptIn StrictAuth|LsaProtection|Defender` (default off). Skips: `-SkipSection`, `-SkipChannel`, `-SkipFirewall`,
+- Opt-ins: `-OptIn StrictAuth|LsaProtection` (default off). `DefenderBaseline` is default-on (skip with `-SkipSection DefenderBaseline`). Skips: `-SkipSection`, `-SkipChannel`, `-SkipFirewall`,
   `-SkipPasswordChange`, `-SkipAdminUserRemoval`, `-SkipVss`, `-SkipSplunk`. A skip beats an opt-in.
 - Access defaults: RDP, WinRM and SSH sections are never selected by default and `-NoPrompt` does not select them; only
   `-AccessRestriction RDP|WinRM|SSH` does. The local path never disables SSH, and `-DisableRDP`/`-DisableWinRM` are rejected.

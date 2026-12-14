@@ -29,7 +29,7 @@ and no guard is needed). Server 2016 column: S = support established, P = partia
 | CommonBaseline | six entries, C1-C5 plus frozen WDigest | Gate None, DefaultEnabled true | 8 (frozen step) | RP |
 | CommonBaselineStrict | six OptIn entries, C6-C9/C11/C12 | `OptIn:StrictAuth`, default off | New | RP |
 | LsaProtection | C10, RunAsPPL=2 | `OptIn:LsaProtection`, default off | New | RP |
-| DefenderBaseline | D1-D13 | `OptIn:Defender`, default off | New | RP |
+| DefenderBaseline | D1-D13 | `None`, default on (2026-12-14) | New | RP |
 | SmbAccess | S1-S5 plus frozen step 6 values | Gate None; RP and ST | 6 (frozen step) | RP, ST |
 | RdpAccess, WinRmAccess | existing channel-gated entries | RDP / WinRM, default off | 9 (frozen step) | RP |
 | NameResolution | four entries, X6-X8 (LLMNR, mDNS x2, WPAD), user decision 2026-12-12 | Gate None, DefaultEnabled true | New | RP |
@@ -75,10 +75,10 @@ entries. Accept-OptIn rows C6-C12 are now in `CommonBaselineStrict` and `LsaProt
 Policy keys live under `Software\Policies\Microsoft\Windows Defender`. Module
 `Enable-Defender.ps1` configures Defender via `Set-MpPreference` (not registry),
 and detects policy-managed settings as overrides, so catalog entries here are the
-policy-key equivalent. Section Gate `OptIn:Defender` default off because policy keys pin
+policy-key equivalent. Section Gate `None`, default on by user direction 2026-12-14 (third-party AV warning kept) although policy keys pin
 Defender settings (UI/Set-MpPreference can no longer change them) and Defender
 real-time scanning can quarantine scored content or add load; all entries are
-therefore Accept-OptIn. Evidence for all: Untested. Server 2016 note: the
+therefore triaged Accept-OptIn (now default-on by user direction; the triage label is historical). Evidence for all: Untested. Server 2016 note: the
 inbox Defender on 2016 lacks several newer features; "P" below is unverified in
 the lab and comes from the module's own `Server2016` branches, not from a test.
 

@@ -182,7 +182,7 @@ records the contract it consumed. The current files differ:
 <!-- hashes -->
 | Source | Previous machinery snapshot | Current (merged) |
 |---|---|---|
-| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `3481ced6d94d54605aa4428b908e950ce7a88c59d72f524a71cb5ec1ced3bb72` |
+| `docs/local-catalog/SCHEMA.md` | `48c318e57eb459ee68b12c582fe9cc7a83f01908956d89e39b23d62f6590a6a7` | `14c63c8abb1b2a12d3367f1ae51fb2c565d5e65d73e21c59cfa5472f9bbb841f` |
 | `WindowsHardening/Private/LocalCatalog/Get-LocalCatalog.ps1` | `e4aa0ae547c635b1451938c09d33bec936aeed10118d5334339db061ae1fa626` | `7f8d07eb9368afd28e473bfcf16adb5e24c7bd608c633f1690b3ec3c3aabc0ec` |
 
 Update 2026-12-12: SCHEMA.md changed again (NameResolution domain counterpart folded into `CCDC v1 Domain Common Baseline`; section 8 and the section 10 table updated); its current hash above is refreshed, the accessor is unchanged.
