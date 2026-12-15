@@ -39,7 +39,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Default is already 1\.); Win11: Supported (Default is already 1\.); Server2016: Supported (Honored on 2016; default already 1\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa`; these are independent states.
 
 ### `CommonBaseline.NoAutoRebootWithLoggedOnUsers`
@@ -65,7 +65,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Default is already off\.); Win11: Supported (Default is already off\.); Server2016: Supported (Honored on 2016; default already off\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest`; these are independent states.
 
 ### `CommonBaseline.WDigestUseLogonCredentialOff`
@@ -78,7 +78,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Default is already 0; explicit policy guards against re\-enable\.); Win11: Supported (Default is already 0; explicit policy guards against re\-enable\.); Server2016: Supported (Default is already 0 \(the KB2871997 behavior is built in on 2016\); no 2016 gap for this value\.); Server2019: Supported (Default is already 0\.); Server2022: Supported (Default is already 0\.); Server2025: Supported (Default is already 0\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest`; these are independent states.
 
 ### `CommonBaseline.WorkstationPlainTextPasswordOff`
@@ -91,7 +91,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Default is already 0\.); Win11: Supported (Default is already 0\.); Server2016: Supported (Honored on 2016; default already 0\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`; these are independent states.
 
 ### `CommonBaseline.WorkstationSigningEnable`
@@ -104,7 +104,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (SMB2\+ ignores this value; effect is limited to SMB1\.); Win11: Supported (SMB2\+ ignores this value; effect is limited to SMB1\.); Server2016: Supported (SMB2\+ ignores this value; effect is limited to SMB1\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`; these are independent states.
 
 
@@ -126,7 +126,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Honored\.); Win11: Supported (Honored\.); Server2016: Supported (Honored\.); Server2019: Supported (Honored\.); Server2022: Supported (Honored\.); Server2025: Supported (Honored\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `2`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LDAP`; these are independent states.
 
 ### `CommonBaselineStrict.LmCompatibilityLevel5`
@@ -152,7 +152,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Honored\.); Win11: Supported (Honored\.); Server2016: Supported (Honored\.); Server2019: Supported (Honored\.); Server2022: Supported (Honored\.); Server2025: Supported (Honored\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `537395200`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0`; these are independent states.
 
 ### `CommonBaselineStrict.NtlmMinServerSec128`
@@ -165,7 +165,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Honored\.); Win11: Supported (Honored\.); Server2016: Supported (Honored\.); Server2019: Supported (Honored\.); Server2022: Supported (Honored\.); Server2025: Supported (Honored\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `537395200`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0`; these are independent states.
 
 ### `CommonBaselineStrict.RestrictRemoteSamAdminsOnly`
@@ -178,7 +178,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Honored; default is already admin\-only\.); Win11: Supported (Honored; default is already admin\-only\.); Server2016: Supported (Honored on 2016 \(build 1607\+\); the default is already admin\-only, so no 2016 gap\.); Server2019: Supported (Honored; default is already admin\-only\.); Server2022: Supported (Honored; default is already admin\-only\.); Server2025: Supported (Honored; default is already admin\-only\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `O:BAG:BAD:(A;;RC;;;BA)`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa`; these are independent states.
 
 ### `CommonBaselineStrict.SmbClientSigningRequired`
@@ -191,7 +191,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 **OS support:** Win10: Supported (Honored\.); Win11: Supported (Honored\.); Server2016: Supported (Honored\.); Server2019: Supported (Honored\.); Server2022: Supported (Honored\.); Server2025: Supported (Honored\.)
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`; these are independent states.
 
 
@@ -259,7 +259,7 @@ Evidence statuses: `Untested` means authored data only. `LabReadOnly` means the 
 
 **Setting:** `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection` / `DisableOnAccessProtection` = REG_DWORD `0` (RegistryPolicy)
 **Effect:** Pins on\-access file scanning on\.
-**Rationale:** Default\-on with the section \(user direction 2026\-12\-14\)\. Same class as real\-time monitoring \(D1\)\. Third\-party AV warning applies: Defender on\-access scanning next to another AV can duplicate scanning and slow file I/O\. Operator access paths are unaffected\.
+**Rationale:** Default\-on with the section \(user direction 2026\-12\-14\)\. Same class as real\-time monitoring\. Third\-party AV warning applies: Defender on\-access scanning next to another AV can duplicate scanning and slow file I/O\. Operator access paths are unaffected\.
 **Breakage risk (High):** On\-access scanning can quarantine scored content and slow disk\-heavy scored services\. Accepted risk, keep default\-on: the user directed this section default\-on 2026\-12\-14\.
 **Activation / reboot:** reboot required `False`. Not forced\. Defender reads policy on the next policy refresh; hardening never reboots the machine\.
 **OS support:** Win10: Supported (Honored by Defender policy\.); Win11: Supported (Honored by Defender policy\.); Server2016: Supported (Honored by the inbox Defender policy\.); Server2019: Supported (Honored by Defender policy\.); Server2022: Supported (Honored by Defender policy\.); Server2025: Supported (Honored by Defender policy\.)
@@ -421,9 +421,9 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Medium):** Hosts that rely on LLMNR to resolve single\-label names on a network with no working DNS \(small workgroups without a DNS server\) lose that fallback; DNS\-resolved names are unaffected\.
 **Activation / reboot:** reboot required `False`. Not forced\. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots\. Hardening never restarts the service or reboots the machine\.
 **OS support:** Win10: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Win11: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2016: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2019: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2022: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.); Server2025: Supported (Honored by the DNS Client policy \(Turn off multicast name resolution\)\.)
-**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value \(domain\-gpo\-reference\.json\)\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md and candidates\.md X6\-X8\)\.
+**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md\)\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabImport`: ralph/evidence/name\-resolution\-native\-rerun/RESULT\.md
+**Evidence:** `LabImport`: lab\-validated \(import and readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient`; these are independent states.
 
 ### `NameResolution.MdnsOffDnscache`
@@ -434,9 +434,9 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Low):** Zeroconf and \.local discovery \(some printers, casting and Apple\-style device discovery\) stops resolving; unicast DNS names are unaffected\.
 **Activation / reboot:** reboot required `False`. Not forced\. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots\. Hardening never restarts the service or reboots the machine\.
 **OS support:** Win10: Supported (Honored from Windows 10 1703 \(the first release with the mDNS resolver\)\. Unverified \(no lab evidence\)\.); Win11: Supported (Honored\. Unverified \(no lab evidence\)\.); Server2016: Partial (Gap: Server 2016 is based on Windows 10 1607, which predates the mDNS resolver, so the value has no documented effect there; unverified \(no lab evidence\)\.); Server2019: Supported (Honored \(1809 base\)\. Unverified \(no lab evidence\)\.); Server2022: Supported (Honored\. Unverified \(no lab evidence\)\.); Server2025: Supported (Honored\. Unverified \(no lab evidence\)\.)
-**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value \(domain\-gpo\-reference\.json\)\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md and candidates\.md X6\-X8\)\.
+**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md\)\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabImport`: ralph/evidence/name\-resolution\-native\-srv2019/RESULT\.md
+**Evidence:** `LabImport`: lab\-validated \(import and readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters`; these are independent states.
 
 ### `NameResolution.MdnsOffPolicy`
@@ -447,7 +447,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Low):** Zeroconf and \.local discovery \(some printers, casting and Apple\-style device discovery\) stops resolving; unicast DNS names are unaffected\.
 **Activation / reboot:** reboot required `False`. Not forced\. The DNS Client service reads the value at start or policy refresh, so a running resolver may keep the old behavior until the service restarts or the host reboots\. Hardening never restarts the service or reboots the machine\.
 **OS support:** Win10: Partial (Gap: the policy\-path EnableMDNS value is not documented as honored on Windows 10; NameResolution\.MdnsOffDnscache covers it\. Unverified \(no lab evidence\)\.); Win11: Supported (Documented for newer Windows 11 builds \(24H2 and later\); earlier builds rely on NameResolution\.MdnsOffDnscache\. Unverified \(no lab evidence\)\.); Server2016: Partial (Gap: Server 2016 does not document the policy\-path EnableMDNS value, and its client predates the Windows 10 1703 mDNS resolver; unverified \(no lab evidence\)\.); Server2019: Partial (Gap: the policy\-path EnableMDNS value is not documented as honored on Server 2019; NameResolution\.MdnsOffDnscache covers it\. Unverified \(no lab evidence\)\.); Server2022: Partial (Gap: the policy\-path EnableMDNS value is not documented as honored on Server 2022; NameResolution\.MdnsOffDnscache covers it\. Unverified \(no lab evidence\)\.); Server2025: Supported (Documented for Server 2025 ADMX; unverified \(no lab evidence\)\.)
-**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value \(domain\-gpo\-reference\.json\)\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md and candidates\.md X6\-X8\)\.
+**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md\)\.
 **Readback:** `RegistryRead`; expected `0`.
 **Evidence:** `Untested` (no completed-run evidence recorded)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient`; these are independent states.
@@ -460,9 +460,9 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Medium):** Hosts that reach the network only through a proxy discovered by WPAD \(WinHTTP callers such as Windows Update or a forwarder behind a proxy\) lose auto\-discovery and need an explicit proxy; hosts with direct internet or a configured proxy are unaffected\.
 **Activation / reboot:** reboot required `False`. Not forced\. WinHTTP reads the value when a session starts, so already running processes may keep the old behavior until restarted\. Hardening never restarts services or reboots the machine\.
 **OS support:** Win10: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Win11: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2016: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2019: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2022: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.); Server2025: Supported (Honored by WinHTTP \(inbox on Windows 10 and later; backported by MS16\-077\)\.)
-**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value \(domain\-gpo\-reference\.json\)\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md and candidates\.md X6\-X8\)\.
+**Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\. Intentional overlap: the same hardening is applied locally on non\-domain machines and via the domain GPO on domain members \(see GPO\-CATALOG\.md\)\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabImport`: ralph/evidence/name\-resolution\-native\-rerun/RESULT\.md
+**Evidence:** `LabImport`: lab\-validated \(import and readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp`; these are independent states.
 
 
@@ -492,7 +492,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Setting:** `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` / `UserAuthentication` = REG_DWORD `1` (RegistryPolicy)
 **Effect:** Requires Network Level Authentication before an RDP session is established\.
 **Rationale:** Restricts an operator access path \(RDP clients without NLA support cannot connect\), so it sits in the RDP channel\-gated section and is OptIn: the operator must select the gate and it is never applied by default\. SSH22 is untouched\.
-**Breakage risk (High):** Old or non\-NLA RDP clients \(and scoring checks that use them\) can no longer connect over RDP\. NLA as a default would be useful but is not allowed in a gated section; see task 8 candidates\.
+**Breakage risk (High):** Old or non\-NLA RDP clients \(and scoring checks that use them\) can no longer connect over RDP\. NLA as a default would be useful but is not allowed in a gated section\.
 **Activation / reboot:** reboot required `False`. Not forced\. Applies to new RDP connections; hardening never reboots the machine\.
 **OS support:** Win10: Supported (NLA policy is honored\.); Win11: Supported (NLA policy is honored\.); Server2016: Supported (Supported on 2016; NLA is supported and the policy value is honored\. Very old clients cannot negotiate it\.); Server2019: Supported (NLA policy is honored\.); Server2022: Supported (NLA policy is honored\.); Server2025: Supported (NLA policy is honored\.)
 **Domain precedence:** overlaps CCDC v1 RDP Access. CCDC v1 RDP Access sets this same value\. On domain members the domain GPO wins over local policy, so the local value only matters on standalone machines or where that GPO is not linked\. Intentional per\-role divergence, not a defect: the domain script asks the operator about remote management and the domain GPO keeps RDP available, while local deny/off is the standalone posture when this opt\-in section is selected\.
@@ -519,7 +519,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported (Default is already 0\.); Win11: Supported (Default is already 0\.); Server2016: Supported (Honored on 2016; default already 0\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline, CCDC v1 SMB Access. CCDC v1 Domain Common Baseline and CCDC v1 SMB Access set this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `0`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa`; these are independent states.
 
 ### `SmbAccess.GuestAccountDisabled`
@@ -532,7 +532,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Supported (System Access EnableGuestAccount is supported by the security template\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 SMB Access. CCDC v1 SMB Access sets this same System Access value\. On domain members the domain GPO wins over local policy; the local setting applies on standalone machines or where that GPO is not linked\.
 **Readback:** `SecEditExport`; expected `0`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** LGPO /b security\-template backup: System Access\\EnableGuestAccount
 
 ### `SmbAccess.RestrictAnonymous`
@@ -545,7 +545,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Supported (Honored on 2016\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline, CCDC v1 SMB Access. CCDC v1 Domain Common Baseline and CCDC v1 SMB Access set this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa`; these are independent states.
 
 ### `SmbAccess.RestrictAnonymousSam`
@@ -558,7 +558,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported (Default is already 1\.); Win11: Supported (Default is already 1\.); Server2016: Supported (Honored on 2016; default already 1\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline, CCDC v1 SMB Access. CCDC v1 Domain Common Baseline and CCDC v1 SMB Access set this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Control\Lsa`; these are independent states.
 
 ### `SmbAccess.RestrictNullSessAccess`
@@ -571,7 +571,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported (Default is already 1\.); Win11: Supported (Default is already 1\.); Server2016: Supported (Honored on 2016; default already 1\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline, CCDC v1 SMB Access. CCDC v1 Domain Common Baseline and CCDC v1 SMB Access set this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters`; these are independent states.
 
 ### `SmbAccess.SigningEnable`
@@ -584,7 +584,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Supported (Honored on 2016; SMB2 and later negotiate signing regardless of this legacy value\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters`; these are independent states.
 
 ### `SmbAccess.SigningRequire`
@@ -597,7 +597,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Supported (Honored on 2016\. Servers 2016\+ default to signing required only on DCs; member and standalone servers do not, so this changes behavior there\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
 **Domain precedence:** overlaps CCDC v1 Domain Common Baseline. CCDC v1 Domain Common Baseline sets this same value\. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked\.
 **Readback:** `RegistryRead`; expected `1`.
-**Evidence:** `LabReadOnly`: ralph/evidence/task22/catalog\-observation\-result\.txt
+**Evidence:** `LabReadOnly`: lab\-validated \(read\-only readback\)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters`; these are independent states.
 
 ### `SmbAccess.Smb1Off`
@@ -608,7 +608,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Low):** Legacy SMB1\-only clients \(XP, old embedded or NAS devices\) can no longer connect to shares on this machine\.
 **Activation / reboot:** reboot required `False`. No reboot is forced\. SMB1/SMB2 stored\-policy activation and live protocol state are untested here; the module Mitigate\-EternalBlue step only recommends a restart\. Hardening never restarts the service or reboots the machine\.
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Partial (SMB1 is enabled by default on 2016 RTM, so this value matters there\. The LanmanServer SMB1 value is honored on 2016; Set\-SmbServerConfiguration is the live equivalent\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
-**Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value \(domain\-gpo\-reference\.json\), so nothing overrides it\. On domain members the domain GPO wins over local policy, but there is no conflict here\.
+**Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value, so nothing overrides it\. On domain members the domain GPO wins over local policy, but there is no conflict here\.
 **Readback:** `RegistryRead`; expected `0`.
 **Evidence:** `Untested` (no completed-run evidence recorded)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters`; these are independent states.
@@ -621,7 +621,7 @@ No policy entries. This is a firewall-channel placeholder; firewall handling rem
 **Breakage risk (Low):** None expected; the value matches the OS default\. Setting it to 0 elsewhere would break SMB sharing\.
 **Activation / reboot:** reboot required `False`. No reboot is forced\. SMB1/SMB2 stored\-policy activation and live protocol state are untested here; the module Mitigate\-EternalBlue step only recommends a restart\. Hardening never restarts the service or reboots the machine\.
 **OS support:** Win10: Supported; Win11: Supported; Server2016: Supported (SMB2 and SMB3 share this value on 2016 and later\.); Server2019: Supported; Server2022: Supported; Server2025: Supported
-**Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value \(domain\-gpo\-reference\.json\), so nothing overrides it\. On domain members the domain GPO wins over local policy, but there is no conflict here\.
+**Domain precedence:** overlaps None. No CCDC v1 domain GPO sets this value, so nothing overrides it\. On domain members the domain GPO wins over local policy, but there is no conflict here\.
 **Readback:** `RegistryRead`; expected `1`.
 **Evidence:** `Untested` (no completed-run evidence recorded)
 **Backup / restore source:** captured live value and stored local policy record under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters`; these are independent states.

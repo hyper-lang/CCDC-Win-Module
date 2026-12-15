@@ -317,7 +317,7 @@ operations; they call operations.
 
 There are two levels. The tree below is the current shape; the legacy 13-step sequence no longer
 exists in `Invoke-WindowsHardening` (ZeroLogon, RDP-user removal, protocol hardening and the execution
-policy are not called by the local path; see `docs/local-step-disposition.md`):
+policy are not called by the local path; see `StepDisposition.psd1`):
 
 ```
 Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningRole); one shared $State
@@ -338,10 +338,66 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 
 - Catalog data (`Data/LocalCatalog`) is the policy source of truth; `Private/LocalCatalog` renders it and `Private/LocalHardening` selects,
   backs up, imports, reads back and restores it. `/home/Public/build-tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
-  `Invoke-LocalHardening` imports by default (`-RenderFromCatalog` renders on the host instead). The catalog loop owns content; the machinery never curates it (`docs/machinery-merge-back.md`).
+  `Invoke-LocalHardening` imports by default (`-RenderFromCatalog` renders on the host instead). The catalog loop owns content; the machinery never curates it.
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
 - Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
   consistency. Mocked LGPO is not proof of a real import; native PS 5.1 evidence goes through `tests/Invoke-LabSuites.sh`.
+
+### Local section restore
+
+`Restore-LocalHardeningSection -BackupPath <LocalHardening_timestamp folder> -Section <Id>[,<Id>] [-LgpoPath <path>] [-WhatIf]` copies
+explicitly named sections back from a `New-LocalHardeningBackup` folder. It reads the captured section locators and prior state, not
+the current catalog. `-WhatIf` lists every value, stored policy record, template target, policy refresh and firewall import and changes
+nothing. The capture is validated before any change; a bad or incomplete capture fails loudly. LGPO is never downloaded here.
+
+`Invoke-LocalHardening` writes one `LocalHardening_<timestamp>` folder per run under `-BackupPath` (default `LocalBackup` in the
+hardening log folder), before anything mutates and outside the error-swallowing step wrapper, so a capture failure stops the run:
+
+| File | Content |
+|---|---|
+| `LGPO/` | `LGPO /b` backup (source of stored `Registry.pol` records) |
+| `Registry.pol.snapshot` | copy of the machine `Registry.pol` |
+| `RegistryState.json` | per-section live values (type, data or explicit absent) and stored records |
+| `SectionArtifacts.json` | section index: which files belong to which section |
+| `security.inf`, `audit.csv`, `firewall.wfw` | secedit export, auditpol backup, firewall export, only when a captured section uses them |
+
+Limits:
+
+- **Scoped.** Only the named section's own captured values and records change; a key shared with another section keeps that
+  section's values. Security settings are restored with a minimal generated template through LGPO `/s`.
+- **Live and stored state are independent.** Policy state is applied first, then computer policy is refreshed, then live values are
+  restored. Restored live values are not pinned: a later `gpupdate` or background refresh re-applies whatever stored policy exists then.
+  Both sources are verified separately; a mismatch or unavailable readback is reported as a failure.
+- **Whole-firewall breadth.** A firewall section imports `firewall.wfw`, replacing the entire firewall policy, and is refused unless
+  SSH TCP 22 can be preserved and verified (management ports 3389, 5985 and 5986 are not the guarantee; SSH is).
+- **Not a journal.** There is no full-run Restore, ownership tracking or detection of later edits. Shared-step effects (account
+  passwords and accounts, admin-group cleanup, VSS snapshots, Splunk, an LGPO acquired during the run) are not undone. Some settings
+  need a service restart or reboot to take effect in either direction. Without a section restore, revert by hand (registry value,
+  matching LGPO `/t` record with `DELETE`, `netsh advfirewall import` of `firewall.wfw`), or use a VM snapshot or re-image.
+
+### Local policy bundle
+
+`/home/Public/build-tools/Build-LocalPolicyBundle.ps1` renders the catalog at build time into `LocalPolicy.zip` with the module
+serializers (`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`). The zip is generated, never hand-edited, and
+rebuilt and committed manually like `GPO-Core.zip`; `-Check <zip>` verifies a bundle and writes nothing. Output is deterministic
+(canonical JSON, ordinal ordering, no timestamps, fixed 1980 zip times).
+
+| File | Content |
+|---|---|
+| `manifest.json` | section IDs, gates, entry IDs and per-OS applicability, catalog SHA-256, SHA-256 and length of every file, `excludes` (LGPO binaries), `held` (AuditPolicy, ASR) |
+| `README.md` | section index, apply semantics, "no automatic Restore" |
+| `sections/<Id>/SECTION.md` | per-section documentation in the domain GPO documentation shape |
+| `sections/<Id>/registry.txt` | LGPO `/t` text for that section (import source) |
+| `sections/<Id>/security.inf` | LGPO `/s` template for that section (import source; UTF-16LE with BOM) |
+
+Before startup, LGPO acquisition, backup or any change, `Assert-LocalBundleCurrent` compares the bundle with catalog-derived output and
+rejects it as **altered** (a file differs from its manifest hash, an extra or missing file, a binary) or **stale** (catalog changed
+since the build). It deliberately re-renders the whole catalog rather than trusting the manifest `catalogSha256`, so a bundle built by
+older serializer code is also rejected. The verified bundle is then the import source: `Import-LocalPolicy -Bundle` concatenates the
+selected sections' `registry.txt` blocks and merges their `security.inf` files into one template, keeping only rows that match a
+selected entry (OS support and `-SkipChannel` can drop entries), with one LGPO call per channel and one `gpupdate /target:computer`.
+Fixture sections (`Machinery*Stub`) are applied only with `-AllowFixtureSections`. The serializers stay in the module for the builder
+and for `-RenderFromCatalog`.
 
 ### Artifact resolver and offline fallback (`Private/ArtifactResolver.ps1`)
 
@@ -636,8 +692,8 @@ There is no general-purpose unit test suite. The audit GPO tooling has a dedicat
 ### Local catalog
 
 The source of truth is the section data under `WindowsHardening/Data/LocalCatalog/`. Read the
-[generated local catalog](docs/local-catalog/CATALOG.md), [catalog schema](docs/local-catalog/SCHEMA.md) and
-[frozen step disposition](docs/local-catalog/step-disposition.md) (data: `StepDisposition.psd1`) before changing entries.
+[generated local catalog](docs/local-catalog/CATALOG.md) and the frozen step disposition data (`StepDisposition.psd1`)
+before changing entries.
 The accessor `Private/LocalCatalog/Get-LocalCatalog.ps1` is the single copy, is loaded by the module and is not exported.
 `CATALOG.md` is generated, never hand-edited. The generated bundle `LocalPolicy.zip` is rebuilt with
 `/home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath ./LocalPolicy.zip` (verify with `-Check`) after any catalog change.
@@ -663,11 +719,11 @@ $m = Get-Module WindowsHardening
 ```
 
 **Audit GPO regression runner.** For the domain auditing GPOs, `Tools/AuditGpo/Invoke-AuditRegression.ps1` runs the parse and
-export check above plus every `Test-Audit*.ps1` suite, a coverage cross-check against the source tuples in `ralph/Windows_Audit_with_GPO_paths.txt` and the promoted `docs/DOMAIN-AUDIT-COVERAGE.json`
+export check above plus every `Test-Audit*.ps1` suite, a coverage cross-check of the audit source tuples against the coverage inventory (both kept outside this repository)
 and a fault-injection harness (temporary copies only), with per-suite timeouts, timing and pass/fail counts; it exits nonzero on
 any failure. Run it before and after any change to the audit payload. `-AllowStaleBackups` tolerates the documented export drift
 only and is not closure-grade: strict mode (no switch) is required at closure. The checks are Linux logic checks, not Windows
-effective-policy evidence. Windows evidence is indexed in `ralph/evidence/09-e2e/README.md`: task 77 documents default-path application and repeat/startup idempotency on both hosts; task 66 documents refresh-failure gating and full domain/endpoint rollback. These runs preserve historical harness assertion failures with their independent explanations in their handoffs. The owned A-G acceptance run of the maintained harness passed on pair c19 (dc2019/srv2019, Windows Server 2019 build 17763, RunId `be4731ed51c6411282679b49c6e754f2`): A 4/4, B 9/9, C 11/11, D rerun 10/10 (task 88, `t88/HANDOFF.txt`) and E 16/0, F 4/0, G 13/0 with the real Windows adapter two-transaction cleanup Committed and `FINAL-ARCHIVE-STATUS` `VERDICT=COMMITTED` (task 90, `t90/HANDOFF.txt`). Harness defects found on the way (progress-file lock, phase G owner-record gate, aside-path manifest) are fixed with regressions and mutation proofs; phase G is not rerunnable after a successful restore (use `-ResumeRestoreEvidence`, see `Tools/AuditGpo/README.md`). Limitations: Server 2019 rather than 2016, conditional features only where present, Tamper Protection and platform gates. The 57-row disposition table and independent 22-effect `Enable-AdvancedAuditing` crosswalk are documented in `docs/DOMAIN-AUDIT-COVERAGE.md`.
+effective-policy evidence. Windows lab validation documented default-path application and repeat/startup idempotency on both hosts, and refresh-failure gating and full domain/endpoint rollback; those runs recorded some historical harness assertion failures, each with an independent explanation. The owned A-G acceptance run of the maintained harness passed on a lab domain controller and member server running Windows Server 2019 build 17763: A 4/4, B 9/9, C 11/11, D rerun 10/10 and E 16/0, F 4/0, G 13/0 with the real Windows adapter two-transaction cleanup Committed and `FINAL-ARCHIVE-STATUS` `VERDICT=COMMITTED`. Harness defects found on the way (progress-file lock, phase G owner-record gate, aside-path manifest) are fixed with regressions and mutation proofs; phase G is not rerunnable after a successful restore (use `-ResumeRestoreEvidence`, see `Tools/AuditGpo/README.md`). Limitations: Server 2019 rather than 2016, conditional features only where present, Tamper Protection and platform gates. The 57-row disposition table and independent 22-effect `Enable-AdvancedAuditing` crosswalk are kept with the coverage inventory outside this repository.
 
 **Logic tests with stand-ins.** Run code inside the module's scope and replace the
 system cmdlets with fake versions, so the logic can run on any machine:
@@ -701,7 +757,7 @@ pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1 -CompareTree /home/P
 It runs the parse check, the manifest export check (including the four ASR commands),
 `Test-AsrGpoSpec`, `Test-AsrGpoBackups` (`-BackupPath` and `-SelfTest`), every other
 `Tools/AsrGpo/Test-*.ps1` (found by glob, so new tests are included), and a cross-check
-that the bundled backup, the spec and the GUID list in `ralph/requirements.md` agree.
+that the bundled backup, the spec and the requirements GUID list (kept outside this repository) agree.
 A last read-only scan reports (never fails on) other GPO backups or spec files, in this
 repo or in `-CompareTree`, that set ASR rule values different from the spec. The compare
 tree is only read. `-TimeoutSeconds` (default 900) is per check. The children use the
@@ -711,8 +767,8 @@ same executable as the caller (`$PSHOME`: `pwsh` on Linux, otherwise `pwsh.exe`,
 for PS7-only syntax and parameters, .NET methods, BOM-less non-ASCII bytes, and
 includes built-in positive and negative examples. This offline check is separate from
 runtime validation. **Runtime result:** on 2026-12-09, the full runner passed all 13
-checks under Windows PowerShell 5.1.14393.693 (Desktop) on the Windows Server 2016 DC
-`dc2016` (build 14393); see [ralph/ASR-LAB-VALIDATION.md](ralph/ASR-LAB-VALIDATION.md).
+checks under Windows PowerShell 5.1.14393.693 (Desktop) on a Windows Server 2016 lab DC
+(build 14393).
 
 The four exported ASR commands and supported public parameters are:
 

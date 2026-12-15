@@ -1,6 +1,6 @@
 # ASR Coverage and Operational Limitations
 
-Source of truth: `WindowsHardening/Data/AsrGpoSpec.psd1` (validated by `Tools/AsrGpo/Test-AsrGpoSpec.ps1`). Coverage claims distinguish policy delivery from effective enforcement. Evidence is recorded in `ralph/ASR-LAB-VALIDATION.md`.
+Source of truth: `WindowsHardening/Data/AsrGpoSpec.psd1` (validated by `Tools/AsrGpo/Test-AsrGpoSpec.ps1`). Coverage claims distinguish policy delivery from effective enforcement.
 
 Microsoft sources (checked 2026-12-10): [ASR rules reference](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference), [ASR overview and per-rule exclusion support](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-overview), [GPO configuration and global exclusions](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure), and [event IDs](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-windows-events).
 
@@ -41,12 +41,12 @@ Counts: 13 Block, 4 audit-first (FlipAllowed), 1 audit-only, 1 conditional Excha
 - Webshell (a8f5898e): Exchange servers only; Audit mode, applied only to detected Exchange computers. This lab has no Exchange server; ACL simulation is not enforcement evidence.
 - Vulnerable signed drivers (56a863a9): Server 2016 only from Windows Server 1803 (SAC); LTSC 2016 not listed by Microsoft.
 - Ransomware (c1db55ab): Microsoft states it is unsupported on 2016/2012 R2 when deployed via Intune with the modern unified solution. The GPO path is not addressed; verify effective enforcement in the lab.
-- Defender version: ASR on Server 2016 and 2012 R2 requires the updated Defender 4.18.x (modern unified solution, KB4052623). A read-only probe on 2026-12-09 found c16 hosts dc2016 and srv2016 on built-in AMProductVersion 4.10.14393.0 with an empty AMRunningMode; on that version GPO values arrive but ASR is not expected to enforce. `Test-DomainAsrPrerequisite` warns about this without blocking the link. Later Server 2019 lab evidence verified only LSASS and Safe Mode Block enforcement; it does not establish enforcement on the Server 2016 hosts. See [the lab record](../ralph/ASR-LAB-VALIDATION.md) for the specific policy-delivery, trigger, and cleanup evidence.
+- Defender version: ASR on Server 2016 and 2012 R2 requires the updated Defender 4.18.x (modern unified solution, KB4052623). A read-only probe on 2026-12-09 found the Server 2016 lab domain controller and member server on built-in AMProductVersion 4.10.14393.0 with an empty AMRunningMode; on that version GPO values arrive but ASR is not expected to enforce. `Test-DomainAsrPrerequisite` warns about this without blocking the link. Later Server 2019 lab evidence verified only LSASS and Safe Mode Block enforcement; it does not establish enforcement on the Server 2016 hosts.
 - Microsoft lists 2016 and 2012 R2 support as requiring onboarding with the modern unified solution package; registry delivery alone does not prove enforcement. Verify with Get-MpPreference and a safe trigger.
 
 ## Requirements vs Microsoft
 
-Requirements and Microsoft agree on the three unsupported/client-only/Exchange-only rules above. Microsoft adds the extra 56a863a9 and c1db55ab qualifiers, and that a8f5898e is supported on Exchange 2016 (not 2012 R2). Both are recorded; see ralph/memory.md.
+Requirements and Microsoft agree on the three unsupported/client-only/Exchange-only rules above. Microsoft adds the extra 56a863a9 and c1db55ab qualifiers, and that a8f5898e is supported on Exchange 2016 (not 2012 R2). Both are recorded here.
 
 ## Exclusion risk
 
@@ -70,7 +70,7 @@ The 92e97fa1 Win32 macro policy value is delivered by the domain GPO, but Micros
 
 `Get-DomainAsrAuditEvent` requires permission to read the remote Defender Operational log (the lab remote read from a member failed authorization); run locally or grant appropriate Event Log access. Defender may suppress repeated identical events during a cache lifetime, so an immediate repeated trigger may create no fresh event. Microsoft identifies 1121 as a Block event and 1122 as an Audit event ([event reference](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-asr)). Test after a mode/policy change and treat a repeated-trigger empty query cautiously. Splunk input configuration and end-to-end ingestion/review were not demonstrated; `Install-Splunk` does not configure this channel. Do not promote the four Audit-first rules based on assumed Splunk coverage.
 
-Re-importing a bundled GPO replaces its settings: it resets audit-first modes to bundled Audit values and clears previously added exclusions unless paths are supplied again. Domain/OU/site rollback is supported by captured backups and `AsrSiteLinks.json`, but site restoration depends on a complete site-link capture; legacy backups without it can proceed only if no current ASR site links exist. Task-35 return-to-start cleanup is incomplete: lab SSH was unavailable, retained evidence/scratch/test objects could not be rechecked, and no snapshot rollback or cleanup mutation was performed. Do not describe the lab as clean; see the final cleanup section of `ralph/ASR-LAB-VALIDATION.md`.
+Re-importing a bundled GPO replaces its settings: it resets audit-first modes to bundled Audit values and clears previously added exclusions unless paths are supplied again. Domain/OU/site rollback is supported by captured backups and `AsrSiteLinks.json`, but site restoration depends on a complete site-link capture; legacy backups without it can proceed only if no current ASR site links exist. Lab return-to-start cleanup after ASR validation is incomplete: lab SSH was unavailable, retained evidence/scratch/test objects could not be rechecked, and no snapshot rollback or cleanup mutation was performed. Do not describe the lab as clean.
 
 ## Tamper Protection
 

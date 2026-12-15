@@ -177,7 +177,7 @@ Set-DomainAsrRuleMode -Rule 'd1e49aac-8f56-4280-b9ba-993a6d77406c' -Mode Audit
 
 Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain, OU, and captured site links; newly created ASR GPOs are unlinked and removed. `AsrSiteLinks.json` records site state. Older backups without it can be used only when no ASR policy is currently linked to a site. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection. Details and rule coverage are in the [catalog](WindowsHardening/GPO-CATALOG.md) and [coverage matrix](WindowsHardening/ASR-COVERAGE.md).
 
-Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups in `WindowsHardening/Data/GpoBackups/DomainAudit`. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Task 77 records Windows default-path and startup/repeat evidence; task 66 records refresh-failure gating and full rollback. The final owned A-G acceptance run passed on the c19 lab pair (dc2019/srv2019, Windows Server 2019 build 17763, RunId `be4731ed51c6411282679b49c6e754f2`; A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`; `ralph/evidence/09-e2e/t88/HANDOFF.txt`, `t90/HANDOFF.txt`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable. See [the complete 57-row coverage inventory and legacy-function crosswalk](docs/DOMAIN-AUDIT-COVERAGE.md) for exact source paths, settings, conditional gates, validation status, migration, and rollback.
+Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups in `WindowsHardening/Data/GpoBackups/DomainAudit`. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable. Policy scope, migration, rollback and limitations are described in the [catalog](WindowsHardening/GPO-CATALOG.md).
 
 By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
 computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
@@ -331,22 +331,22 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
   `-LgpoPath`, or a usable local copy or the validated official download is used; an offline host without a copy fails loudly.
   Domain members: the domain GPO wins over local policy.
 - **Backup.** Before any change one `LocalHardening_<timestamp>` folder is written (LGPO `/b`, `Registry.pol` snapshot, firewall export,
-  auditpol backup, per-section registry state). It is a manual escape hatch. See `docs/local-section-restore.md`.
+  auditpol backup, per-section registry state). It is a manual escape hatch. See [Local section restore](DEVELOPING.md#local-section-restore).
 - **Verification.** `Test-LocalHardening` is read-only and reports `Applied`, `Mismatch`, `NoEvidence`, `Unavailable` or `Excluded`.
   `Applied` is readback only, not proof of runtime behaviour. Live registry value and stored policy are checked independently.
 - **Bundle (default import path).** The catalog is rendered at build time into `LocalPolicy.zip` (`/home/Public/build-tools/Build-LocalPolicyBundle.ps1`); at run time
   the verified bundle is imported. With no bundle option `Invoke-LocalHardening` behaves as `-DownloadBundle`: `LocalPolicy.zip` from the repository,
   falling back to a local repo copy when offline (see Offline fallback; `loader.ps1` places a copy beside the installed module). `-BundlePath` names a zip
   explicitly, `-BundleUri` an alternate URL, and `-RenderFromCatalog` is the dev/fallback switch that renders from the catalog on the host. A stale or
-  altered bundle is rejected before any change. See `docs/local-policy-bundle.md`.
+  altered bundle is rejected before any change. See [Local policy bundle](DEVELOPING.md#local-policy-bundle).
 - **No full-run Restore.** There is no journal or ownership tracking. `Restore-LocalHardeningSection` copies a named section back from the
   backup (preview with `-WhatIf`; stored policy records and live values are restored independently; a later policy refresh can re-apply
   stored policy; a firewall section replaces the whole firewall policy and is refused unless SSH 22 can be preserved). Passwords, accounts, VSS and Splunk
   changes from the shared steps cannot be undone by it. Otherwise revert by hand, from a VM snapshot, or by re-imaging.
 - **Held and not wired.** Local ASR and auditing are held. ZeroLogon, RDP-user removal, protocol hardening and the execution policy are
-  not called by the local path (`docs/local-step-disposition.md`).
+  not called by the local path (recorded in `StepDisposition.psd1`).
 
-The curated local-policy catalog is documented in [docs/local-catalog/CATALOG.md](docs/local-catalog/CATALOG.md). Its source data (`WindowsHardening/Data/LocalCatalog/`) and section contract are described in [SCHEMA.md](docs/local-catalog/SCHEMA.md), and frozen-step coverage, including the steps the local path drops or does not wire, is recorded in [step-disposition.md](docs/local-catalog/step-disposition.md) and `StepDisposition.psd1`. Catalog and documentation checks do not prove policy import or runtime behavior; see [DEVELOPING.md](DEVELOPING.md#local-catalog).
+The curated local-policy catalog is documented in [docs/local-catalog/CATALOG.md](docs/local-catalog/CATALOG.md). Its source data is in `WindowsHardening/Data/LocalCatalog/`, and frozen-step coverage, including the steps the local path drops or does not wire, is recorded in `StepDisposition.psd1`. Catalog and documentation checks do not prove policy import or runtime behavior; see [DEVELOPING.md](DEVELOPING.md#local-catalog).
 
 ---
 
