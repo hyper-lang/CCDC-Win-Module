@@ -105,7 +105,7 @@ function Invoke-WindowsHardening {
         Invoke-WindowsHardening -SaltPhrase 'a long passphrase' -SkipSplunk -NoPrompt
         # Detects the role and runs without prompts.
     .EXAMPLE
-        Invoke-WindowsHardening -Role Local -OptIn StrictAuth -SplunkIP 10.0.0.20 -NoPrompt
+        Invoke-WindowsHardening -Role Local -OptIn StrictAuth -SplunkIP 192.0.2.20 -NoPrompt
     .EXAMPLE
         Invoke-WindowsHardening -SkipFirewall -SkipSection SmbAccess -SkipPasswordChange
     #>

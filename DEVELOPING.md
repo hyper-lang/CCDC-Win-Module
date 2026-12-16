@@ -1,4 +1,6 @@
-﻿# Developing WindowsHardening
+# Developing WindowsHardening
+
+> This is the trimmed public export of the build repository's DEVELOPING.md, generated at publish time. Build-only commands and lab procedures are omitted.
 
 This guide is for people changing the module. It covers how the code is laid out, how
 the module loads and initializes, how hardening steps and orchestrators fit together,
@@ -315,9 +317,9 @@ operations; they call operations.
 
 ## Orchestrators
 
-There are two levels. The tree below is the current shape; the legacy 13-step sequence no longer
-exists in `Invoke-WindowsHardening` (ZeroLogon, RDP-user removal, protocol hardening and the execution
-policy are not called by the local path; see `StepDisposition.psd1`):
+There are two levels. The tree below shows the current orchestrators. The legacy 13-step sequence no longer
+exists in `Invoke-WindowsHardening`. The local path omits ZeroLogon, RDP-user removal, protocol hardening
+and execution policy:
 
 ```
 Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningRole); one shared $State
@@ -336,12 +338,11 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 
 ### Local path development notes
 
-- Catalog data (`Data/LocalCatalog`) is the policy source of truth; `Private/LocalCatalog` renders it and `Private/LocalHardening` selects,
-  backs up, imports, reads back and restores it. `/home/Public/build-tools/Build-LocalPolicyBundle.ps1` (`-OutputPath`, `-Check`) builds the generated bundle that
-  `Invoke-LocalHardening` imports by default (`-RenderFromCatalog` renders on the host instead). The catalog loop owns content; the machinery never curates it.
+- Catalog data (`Data/LocalCatalog`) is the policy source of truth. `Private/LocalCatalog` renders it, and
+  `Private/LocalHardening` selects, backs up, imports, reads back and restores it. `Invoke-LocalHardening`
+  imports the generated `LocalPolicy.zip` by default. `-RenderFromCatalog` renders on the host instead.
+  The catalog loop owns content. The local hardening machinery applies it.
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
-- Tests are standalone suites run with `tests/Run-StandaloneSuites.ps1 -Suite <Name>`; `ModuleSurface` checks exports, help and parameter
-  consistency. Mocked LGPO is not proof of a real import; native PS 5.1 evidence goes through `tests/Invoke-LabSuites.sh`.
 
 ### Local section restore
 
@@ -377,10 +378,9 @@ Limits:
 
 ### Local policy bundle
 
-`/home/Public/build-tools/Build-LocalPolicyBundle.ps1` renders the catalog at build time into `LocalPolicy.zip` with the module
-serializers (`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`). The zip is generated, never hand-edited, and
-rebuilt and committed manually like `GPO-Core.zip`; `-Check <zip>` verifies a bundle and writes nothing. Output is deterministic
-(canonical JSON, ordinal ordering, no timestamps, fixed 1980 zip times).
+The build renders the catalog into `LocalPolicy.zip` with the module serializers
+(`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`). The generated zip uses canonical JSON,
+ordinal ordering, no content timestamps, and fixed 1980 zip times. Regenerate it after catalog changes.
 
 | File | Content |
 |---|---|
@@ -411,7 +411,7 @@ and `loader.ps1` (`WindowsHardening.zip` and `LocalPolicy.zip`; dot-sources the 
 - Result object: `Source` (`Url`|`Local`), `Origin`, `Sha256`, `LastWriteTimeUtc`, `AgeDays`, `Stale`. Local use is always a warning with path, hash and age; older than `-StaleAfterDays` adds a `STALE LOCAL COPY` warning.
   Currency of the content is still the caller's job (the bundle check and the draft-backup name checks run on the resolved file).
 - No candidate throws one message (artifact, URL failure, "no local repository copy was found", remedy). Keep the file free of module-only dependencies; message output falls back to `Write-Host` when `Write-Status` is absent.
-- Never hand-edit the generated zips to make a fallback work; rebuild them with the existing tools. Suite: `tests/ArtifactFallback.Tests.ps1` (mocked `Invoke-WebRequest`, URL OK / fail + local / fail + absent / stale / loose-path layouts).
+- Regenerate the zips from source whenever a fallback needs updated artifacts.
 
 ### Section orchestrators (`Invoke-<Section>Hardening`)
 
@@ -687,21 +687,12 @@ These have all caused real bugs here.
 
 ## Testing
 
-There is no general-purpose unit test suite. The audit GPO tooling has a dedicated automated regression runner, described below. What works:
-
 ### Local catalog
 
 The source of truth is the section data under `WindowsHardening/Data/LocalCatalog/`. Read the
-[generated local catalog](docs/local-catalog/CATALOG.md) and the frozen step disposition data (`StepDisposition.psd1`)
-before changing entries.
-The accessor `Private/LocalCatalog/Get-LocalCatalog.ps1` is the single copy, is loaded by the module and is not exported.
-`CATALOG.md` is generated, never hand-edited. The generated bundle `LocalPolicy.zip` is rebuilt with
-`/home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath ./LocalPolicy.zip` (verify with `-Check`) after any catalog change.
-
-Catalog-data suites run with `tests/Run-CatalogSuites.ps1` (for example `-Suite CatalogDoc`); machinery suites run with
-`tests/Run-StandaloneSuites.ps1`. The `tests/` folder is not tracked in this repository. These suites test catalog data, rendering and
-restore planning; they do not establish that an LGPO or security-template import works, that settings activate, or that scored
-services keep working. Native Windows PowerShell 5.1 lab validation with snapshots remains required.
+[generated local catalog](docs/local-catalog/CATALOG.md) before changing entries. The module loads
+`Private/LocalCatalog/Get-LocalCatalog.ps1` as its internal catalog accessor. Catalog changes require
+regenerating `CATALOG.md` and `LocalPolicy.zip`.
 
 **Parse check and export check.** This runs on Linux with `pwsh`, too:
 
@@ -717,13 +708,6 @@ $m = Get-Module WindowsHardening
     Where-Object { -not (& $m { param($n) Get-Command $n -CommandType Function -ErrorAction Ignore } $_) }
 # ^ prints any manifest entry with no matching function
 ```
-
-**Audit GPO regression runner.** For the domain auditing GPOs, `Tools/AuditGpo/Invoke-AuditRegression.ps1` runs the parse and
-export check above plus every `Test-Audit*.ps1` suite, a coverage cross-check of the audit source tuples against the coverage inventory (both kept outside this repository)
-and a fault-injection harness (temporary copies only), with per-suite timeouts, timing and pass/fail counts; it exits nonzero on
-any failure. Run it before and after any change to the audit payload. `-AllowStaleBackups` tolerates the documented export drift
-only and is not closure-grade: strict mode (no switch) is required at closure. The checks are Linux logic checks, not Windows
-effective-policy evidence. Windows lab validation documented default-path application and repeat/startup idempotency on both hosts, and refresh-failure gating and full domain/endpoint rollback; those runs recorded some historical harness assertion failures, each with an independent explanation. The owned A-G acceptance run of the maintained harness passed on a lab domain controller and member server running Windows Server 2019 build 17763: A 4/4, B 9/9, C 11/11, D rerun 10/10 and E 16/0, F 4/0, G 13/0 with the real Windows adapter two-transaction cleanup Committed and `FINAL-ARCHIVE-STATUS` `VERDICT=COMMITTED`. Harness defects found on the way (progress-file lock, phase G owner-record gate, aside-path manifest) are fixed with regressions and mutation proofs; phase G is not rerunnable after a successful restore (use `-ResumeRestoreEvidence`, see `Tools/AuditGpo/README.md`). Limitations: Server 2019 rather than 2016, conditional features only where present, Tamper Protection and platform gates. The 57-row disposition table and independent 22-effect `Enable-AdvancedAuditing` crosswalk are kept with the coverage inventory outside this repository.
 
 **Logic tests with stand-ins.** Run code inside the module's scope and replace the
 system cmdlets with fake versions, so the logic can run on any machine:
@@ -746,29 +730,7 @@ Functions defined inside `& (Get-Module ...) { }` override the real cmdlets for 
 running in the module, because PowerShell prefers functions over cmdlets. Re-import the
 module afterwards to get rid of the fakes.
 
-**ASR regression runner.** One command runs every ASR check, each in its own child
-process, and exits non-zero if any fail:
-
-```powershell
-pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1
-pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1 -CompareTree /home/Public/domain-audit-gpo
-```
-
-It runs the parse check, the manifest export check (including the four ASR commands),
-`Test-AsrGpoSpec`, `Test-AsrGpoBackups` (`-BackupPath` and `-SelfTest`), every other
-`Tools/AsrGpo/Test-*.ps1` (found by glob, so new tests are included), and a cross-check
-that the bundled backup, the spec and the requirements GUID list (kept outside this repository) agree.
-A last read-only scan reports (never fails on) other GPO backups or spec files, in this
-repo or in `-CompareTree`, that set ASR rule values different from the spec. The compare
-tree is only read. `-TimeoutSeconds` (default 900) is per check. The children use the
-same executable as the caller (`$PSHOME`: `pwsh` on Linux, otherwise `pwsh.exe`, else
-`powershell.exe`), so a run launched from Windows PowerShell 5.1 runs its checks under
-5.1 too. **Static compatibility check:** `Test-AsrPs51Compat.ps1` scans the ASR files
-for PS7-only syntax and parameters, .NET methods, BOM-less non-ASCII bytes, and
-includes built-in positive and negative examples. This offline check is separate from
-runtime validation. **Runtime result:** on 2026-12-09, the full runner passed all 13
-checks under Windows PowerShell 5.1.14393.693 (Desktop) on a Windows Server 2016 lab DC
-(build 14393).
+### Domain ASR commands
 
 The four exported ASR commands and supported public parameters are:
 
@@ -779,14 +741,9 @@ The four exported ASR commands and supported public parameters are:
 | `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Get-DomainAsrAuditEvent` | `-ComputerName`, `-Since`, `-Summary`, `-State` |
 
-`Invoke-DomainHardening` applies ASR by default after the Defender Baseline at `Domain 8/15`. Use `-SkipAsr`, `-AsrBackupPath`, and `-AsrExclusionPath` as documented in README and GPO-CATALOG. Failed site-link capture is a visible warning and skips ASR so a later rollback will not lack site evidence. The bundled exports are Windows `Backup-GPO` backups authored by `Tools/AsrGpo/New-AsrGpoBackups.ps1` from `AsrGpoSpec.psd1`; their backup-instance IDs are `{195103AF-D709-4DE3-94B2-313F891BC10F}` (`CCDC v1 ASR Rules`) and `{2B73D603-150C-4350-93E3-F00870FFB0AC}` (`CCDC v1 ASR Exchange Webshell`). Their source `GPOGuid` values are `{D9667BD1-5D2F-45C6-A078-07F21AEC414B}` and `{536D4F57-02F4-4380-AD42-D7EC85639F4E}`, respectively. Imported live GPO identities require separate inspection. Maintenance is: on a lab DC run `New-AsrGpoBackups.ps1 -OutputPath <folder>`, then `Test-AsrGpoBackups.ps1 -BackupPath <folder> -ImportTest`; review the generated backup and replace the bundled folder only after validation. No archive/ZIP rebuild is part of this workflow.
+`Invoke-DomainHardening` applies ASR by default after the Defender Baseline at `Domain 8/15`. Use `-SkipAsr`, `-AsrBackupPath`, and `-AsrExclusionPath` as documented in README and GPO-CATALOG. Failed site-link capture is a visible warning and skips ASR so a later rollback will not lack site evidence. The bundled exports are Windows `Backup-GPO` backups based on `AsrGpoSpec.psd1`. Their backup-instance IDs are `{195103AF-D709-4DE3-94B2-313F891BC10F}` (`CCDC v1 ASR Rules`) and `{2B73D603-150C-4350-93E3-F00870FFB0AC}` (`CCDC v1 ASR Exchange Webshell`). Their source `GPOGuid` values are `{D9667BD1-5D2F-45C6-A078-07F21AEC414B}` and `{536D4F57-02F4-4380-AD42-D7EC85639F4E}`, respectively. Imported live GPO identities require separate inspection.
 
-The recorded Windows PowerShell 5.1.14393.693 run above is a historical lab result. The current working-tree validation is performed separately on Linux with `/home/muse/bin/pwsh -NoProfile -File Tools/AsrGpo/Invoke-AsrRegression.ps1`; this does not retroactively validate current edits under Windows PowerShell 5.1. The four command signatures above match their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
-
-**The real test** is a snapshot of a Windows VM: one DC and one member or standalone
-machine. Take the snapshot first. The loader has no branch option; to test a build, pass
-`-ModuleZipUri` a directly downloadable module ZIP with `WindowsHardening/` at its root,
-or copy the `WindowsHardening` folder onto the VM and import it from there.
+The four command signatures above match their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
 
 ---
 

@@ -233,7 +233,7 @@ Invoke-DomainHardening -SaltPhrase 'a long passphrase' -SkipSplunk
 
 Invoke-DomainHardening -NoPrompt -SaltPhrase 'a long passphrase' `
     -RoleServers @{ Database = @('DB01','DB02'); Web = @('WEB01'); SSH = @('WEB01'); RDP = @('JUMP01') } `
-    -SplunkIP '10.0.0.20'
+    -SplunkIP '192.0.2.20'
 ```
 
 The supplied domain firewall policy disables local firewall policy merging. A local
@@ -251,7 +251,7 @@ Add-DomainFirewallPortRule -Name 'FileZilla' -ComputerName FTP01 -Port 21, '5000
 
 # Add outbound TCP 9997 only for APP01, restricted to a specific indexer
 Add-DomainFirewallPortRule -Name 'SplunkIndexer' -ComputerName APP01 -Port 9997 `
-    -Direction Outbound -RemoteAddress 10.0.0.20
+    -Direction Outbound -RemoteAddress 192.0.2.20
 
 # Remove a previously created rule and its dedicated GPO
 Remove-DomainFirewallPortRule -Name 'Postgres'
@@ -312,11 +312,10 @@ policy in bulk (LGPO `/t` registry, `/s` security template) instead of changing 
 It refuses domain controllers. Run it directly or through `Invoke-WindowsHardening`.
 
 ```powershell
-Invoke-LocalHardening -NoPrompt -SplunkIP 10.0.0.5 -OptIn StrictAuth -SkipSection SmbAccess
+Invoke-LocalHardening -NoPrompt -SplunkIP 192.0.2.5 -OptIn StrictAuth -SkipSection SmbAccess
 Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -LgpoPath C:\Tools\LGPO.exe
 Test-LocalHardening -OptIn StrictAuth -SkipSection SmbAccess
 Restore-LocalHardeningSection -BackupPath $backupFolder -Section CommonBaseline -WhatIf
-pwsh /home/Public/build-tools/Build-LocalPolicyBundle.ps1 -OutputPath .\LocalPolicy.zip
 Invoke-LocalHardening -BundlePath .\LocalPolicy.zip
 Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this host instead of importing the bundle
 ```
@@ -334,7 +333,7 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
   auditpol backup, per-section registry state). It is a manual escape hatch. See [Local section restore](DEVELOPING.md#local-section-restore).
 - **Verification.** `Test-LocalHardening` is read-only and reports `Applied`, `Mismatch`, `NoEvidence`, `Unavailable` or `Excluded`.
   `Applied` is readback only, not proof of runtime behaviour. Live registry value and stored policy are checked independently.
-- **Bundle (default import path).** The catalog is rendered at build time into `LocalPolicy.zip` (`/home/Public/build-tools/Build-LocalPolicyBundle.ps1`); at run time
+- **Bundle (default import path).** The catalog is rendered at build time into `LocalPolicy.zip`; at run time
   the verified bundle is imported. With no bundle option `Invoke-LocalHardening` behaves as `-DownloadBundle`: `LocalPolicy.zip` from the repository,
   falling back to a local repo copy when offline (see Offline fallback; `loader.ps1` places a copy beside the installed module). `-BundlePath` names a zip
   explicitly, `-BundleUri` an alternate URL, and `-RenderFromCatalog` is the dev/fallback switch that renders from the catalog on the host. A stale or
@@ -440,10 +439,10 @@ Forwarder, forwarding to `<IP>:9997`. `-IP` is mandatory (just the address;
 `-Version` overrides it. `splunk.ps1` prompts for the Splunk admin password.
 
 ```powershell
-Install-Splunk -IP 10.0.0.5
+Install-Splunk -IP 192.0.2.5
 
 # Override the detected version (10, 2019, 2012R2, or "Windows Server 2019")
-Install-Splunk -IP 10.0.0.5 -Version 2019
+Install-Splunk -IP 192.0.2.5 -Version 2019
 
 ```
 
@@ -497,7 +496,7 @@ controller is always refused. Parameters that belong to the other role are rejec
 
 ```powershell
 Invoke-WindowsHardening -SaltPhrase "a long passphrase" -SkipSplunk
-Invoke-WindowsHardening -Role Local -OptIn StrictAuth -SplunkIP 10.0.0.20 -NoPrompt
+Invoke-WindowsHardening -Role Local -OptIn StrictAuth -SplunkIP 192.0.2.20 -NoPrompt
 Invoke-WindowsHardening -SkipFirewall -SkipPasswordChange -SkipSplunk
 ```
 

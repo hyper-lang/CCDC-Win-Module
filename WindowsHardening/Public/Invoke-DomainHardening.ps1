@@ -119,7 +119,7 @@ function Invoke-DomainHardening {
         Invoke-DomainHardening -SaltPhrase 'competition seed phrase' -SkipSplunk
         # Runs on a DC and interactively selects servers for role firewall policies.
     .EXAMPLE
-        Invoke-DomainHardening -NoPrompt -RoleServers @{ Database = @('DB01'); Web = @('WEB01') } -SplunkIP '10.0.0.20'
+        Invoke-DomainHardening -NoPrompt -RoleServers @{ Database = @('DB01'); Web = @('WEB01') } -SplunkIP '192.0.2.20'
         # Supplies server roles and Splunk address without prompts.
     .EXAMPLE
         Invoke-DomainHardening -SkipSplunkOutbound -SkipSplunk

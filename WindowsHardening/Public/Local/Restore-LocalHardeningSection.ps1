@@ -70,7 +70,7 @@ function Restore-LocalHardeningSection {
     $lgpo = $null
     if ($plan.Security.Count -gt 0) {
         # An explicit path still goes through Install-LGPO -NoDownload: it validates Authenticode/identity and registers the
-        # byte identity Invoke-LgpoProcess requires in a fresh process (found natively on srv2016, 2026-12-12).
+        # byte identity Invoke-LgpoProcess requires in a fresh process (found natively on Windows Server 2016, 2026-12-12).
         if ($LgpoPath) { if (-not (Test-Path -LiteralPath $LgpoPath -PathType Leaf)) { throw "LGPO executable '$LgpoPath' does not exist." }; $lgpo = Install-LGPO -LGPOPath $LgpoPath -NoDownload }
         else { $lgpo = Install-LGPO -NoDownload }
     }

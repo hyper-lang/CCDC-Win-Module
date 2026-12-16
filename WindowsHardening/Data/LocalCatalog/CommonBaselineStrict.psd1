@@ -37,7 +37,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'ralph/evidence/task22/catalog-observation-result.txt' }
+            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'OptIn'
         }
@@ -85,7 +85,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'ralph/evidence/task22/catalog-observation-result.txt' }
+            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '537395200' }
             Default         = 'OptIn'
         }
@@ -109,7 +109,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'ralph/evidence/task22/catalog-observation-result.txt' }
+            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '537395200' }
             Default         = 'OptIn'
         }
@@ -133,7 +133,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored; default is already admin-only.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'ralph/evidence/task22/catalog-observation-result.txt' }
+            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = 'O:BAG:BAD:(A;;RC;;;BA)' }
             Default         = 'OptIn'
         }
@@ -157,7 +157,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'ralph/evidence/task22/catalog-observation-result.txt' }
+            Evidence        = @{ Status = 'LabReadOnly'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'OptIn'
         }

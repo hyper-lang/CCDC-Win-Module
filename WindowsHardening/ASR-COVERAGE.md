@@ -98,7 +98,7 @@ Since 2026-12-14 `Invoke-DomainHardening` calls `Enable-Defender` (default `-Mod
 
 ## Audit-tree overlap
 
-The auditing tree (`/home/Public/domain-audit-gpo`) spec row 50 sets ExploitGuard_ASR_Rules=1 and 7 GUIDs to Audit: 01443614, 3b576869, 5beb7efe, 75668c1f, d4f940ab, d3e037e1, be9ba2d9. Five of them (3b576869, 75668c1f, d4f940ab, d3e037e1, be9ba2d9) are Block here. Recommendation: the ASR GPO owns all ASR values; drop row 50 ASR values at merge.
+The domain auditing specification, row 50, sets ExploitGuard_ASR_Rules=1 and 7 GUIDs to Audit: 01443614, 3b576869, 5beb7efe, 75668c1f, d4f940ab, d3e037e1, be9ba2d9. Five of them (3b576869, 75668c1f, d4f940ab, d3e037e1, be9ba2d9) are Block here. Recommendation: the ASR GPO owns all ASR values; drop row 50 ASR values at merge.
 
 ## Orchestrator wiring (Invoke-DomainHardening)
 

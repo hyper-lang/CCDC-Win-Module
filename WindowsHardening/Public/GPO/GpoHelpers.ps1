@@ -245,13 +245,91 @@ function Import-CcdcGpo {
     if (-not $backupId) { throw "Draft package has no backup for GPO '$draftName' (requested as '$Name')" }
     if (-not $TargetName) { $TargetName = $Name }
 
-    if ($Server) {
-        Import-GPO -BackupId $backupId -Path $importBackupRoot -TargetName $TargetName `
-            -CreateIfNeeded -Server $Server -ErrorAction Stop | Out-Null
-        return (Get-GPO -Name $TargetName -Server $Server -ErrorAction Stop)
+    $serverParams = @{}
+    if ($Server) { $serverParams.Server = $Server }
+    $rpcRule = $null
+    if ($draftName -in 'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline') {
+        $domain = Get-ADDomain @serverParams -ErrorAction Stop
+        if (-not $Server) { $serverParams.Server = $domain.PDCEmulator }
+
+        # Resolve every endpoint before importing, including on re-import of a linked GPO.
+        $rpcRule = @{
+            Direction = 'Outbound'; Protocol = 'TCP'
+            RemotePort = @('135', '49152-65535')
+        }
+        if ($draftName -eq 'CCDC v1 Domain Controller Baseline') {
+            $rpcRule.Name = 'CCDC-DC-RPC-Out'
+            $rpcRule.DisplayName = 'CCDC RPC to domain controllers (TCP-Out)'
+            $rpcRule.RemoteAddress = @(Get-CcdcGpoRpcAddress -Role DC @serverParams)
+        } else {
+            $rpcRule.Name = 'CCDC-ADCS-Enrollment-RPC-Out'
+            $rpcRule.DisplayName = 'CCDC AD CS Enrollment RPC (TCP-Out)'
+            $rpcRule.RemoteAddress = @(Get-CcdcGpoRpcAddress -Role ADCS @serverParams)
+        }
+        if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
     }
-    Import-GPO -BackupId $backupId -Path $importBackupRoot -TargetName $TargetName -CreateIfNeeded -ErrorAction Stop | Out-Null
-    return (Get-GPO -Name $TargetName -ErrorAction Stop)
+
+    Import-GPO -BackupId $backupId -Path $importBackupRoot -TargetName $TargetName `
+        -CreateIfNeeded @serverParams -ErrorAction Stop | Out-Null
+    if ($rpcRule) {
+        $gpoSession = Open-NetGPO -PolicyStore "$($domain.DNSRoot)\$TargetName" `
+            -DomainController $serverParams.Server -ErrorAction Stop
+        if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
+        if ($rpcRule.RemoteAddress.Count -gt 0) {
+            Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
+        } else {
+            # Remove the placeholder rule that Import-GPO restored from the backup.
+            Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
+            Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+        }
+        Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
+    }
+    return (Get-GPO -Name $TargetName @serverParams -ErrorAction Stop)
+}
+
+function Get-CcdcGpoRpcAddress {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][ValidateSet('DC', 'ADCS')][string]$Role,
+        [Parameter(Mandatory=$true)][string]$Server
+    )
+
+    if ($Role -eq 'DC') {
+        $endpoints = @(Get-ADDomainController -Filter * -Server $Server -ErrorAction Stop)
+    } else {
+        $configurationDn = (Get-ADRootDSE -Server $Server -ErrorAction Stop).configurationNamingContext
+        $endpoints = @(Get-ADObject -SearchBase $configurationDn -LDAPFilter '(objectClass=pKIEnrollmentService)' `
+            -Properties dNSHostName -Server $Server -ErrorAction Stop)
+    }
+    if ($endpoints.Count -eq 0) {
+        if ($Role -eq 'ADCS') { return }
+        throw "Cannot import the GPO: no $Role RPC endpoints were found in Active Directory."
+    }
+
+    $addresses = foreach ($endpoint in $endpoints) {
+        if ($Role -eq 'DC') {
+            $address = [string]$endpoint.IPv4Address
+        } else {
+            $caHostName = $endpoint.DNSHostName
+            $address = ''
+            if ($caHostName) {
+                $computers = @(Get-ADComputer -Filter { DNSHostName -eq $caHostName } -Properties IPv4Address `
+                    -Server $Server -ErrorAction Stop)
+                if ($computers.Count -eq 1) { $address = [string]$computers[0].IPv4Address }
+            }
+        }
+
+        $parsedAddress = $null
+        if (-not [ipaddress]::TryParse($address, [ref]$parsedAddress) -or
+            $parsedAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork -or
+            $parsedAddress.ToString() -ne $address -or $address -eq '192.0.2.254' -or
+            $parsedAddress.GetAddressBytes()[0] -in 0, 127 -or
+            $parsedAddress.GetAddressBytes()[0] -ge 224 -or $address.StartsWith('169.254.')) {
+            throw "Cannot import the GPO: $Role RPC endpoint '$($endpoint.Name)' did not resolve to a usable IPv4 address."
+        }
+        $parsedAddress.ToString()
+    }
+    $addresses | Sort-Object -Unique
 }
 
 function Resolve-CcdcGpoDraftBackupRoot {
@@ -422,15 +500,18 @@ function Set-CcdcGpoFirewallRule {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$GpoName,
-        [Parameter(Mandatory=$true)][hashtable]$Rule
+        [Parameter(Mandatory=$true)][hashtable]$Rule,
+        [string]$GPOSession
     )
 
     if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
-    $policyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName"
-    if (Get-NetFirewallRule -PolicyStore $policyStore -Name $Rule.Name -ErrorAction Ignore) {
-        Remove-NetFirewallRule -PolicyStore $policyStore -Name $Rule.Name -ErrorAction Stop
+    $store = if ($GPOSession) { @{ GPOSession = $GPOSession } } else {
+        @{ PolicyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName" }
     }
-    New-NetFirewallRule -PolicyStore $policyStore -Action Allow -Enabled True @Rule -ErrorAction Stop | Out-Null
+    if (Get-NetFirewallRule @store -Name $Rule.Name -ErrorAction Ignore) {
+        Remove-NetFirewallRule @store -Name $Rule.Name -ErrorAction Stop
+    }
+    New-NetFirewallRule @store -Action Allow -Enabled True @Rule -ErrorAction Stop | Out-Null
 }
 
 function Remove-CcdcBroadWebEgress {

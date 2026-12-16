@@ -5,7 +5,7 @@
     # not part of CommonBaseline, so it can be skipped independently (-SkipSection NameResolution) when a host needs
     # LLMNR, mDNS or WPAD, and because CommonBaseline mirrors only the Domain Common Baseline credential subset.
     # Domain side: the four values are folded into 'CCDC v1 Domain Common Baseline' (user decision 2026-12-12, option (i);
-    # spec Data\NameResolutionGpoSpec.psd1; exported with Windows Backup-GPO on DC2019, import-tested there, and bundled in
+    # spec Data\NameResolutionGpoSpec.psd1; exported with Windows Backup-GPO on a Windows Server 2019 domain controller, import-tested there, and bundled in
     # GPO-Core.zip). DomainCounterpart is that GPO. The local section is the same hardening for non-domain machines; on
     # domain members the domain GPO wins (same values, so no conflict). See GPO-CATALOG.md (Domain name resolution).
     # Registry targets (no key is shared with another section):
@@ -47,7 +47,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-rerun/RESULT.md' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -95,7 +95,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-srv2019/RESULT.md' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -119,7 +119,7 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
-            Evidence        = @{ Status = 'LabImport'; Reference = 'ralph/evidence/name-resolution-native-rerun/RESULT.md' }
+            Evidence        = @{ Status = 'LabImport'; Reference = 'evidence/lab-validation-result.txt' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'Enabled'
         }

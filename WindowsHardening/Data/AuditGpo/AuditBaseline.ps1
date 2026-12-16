@@ -121,8 +121,8 @@ function Get-BaselineSddl {
     param([string]$Provider, [string]$Path)
     if ($Provider -eq 'AD') { $psPath = "AD:\$Path" } else { $psPath = $Path }
     if (-not (Test-Path -LiteralPath $psPath)) { return $null }
-    # The registry and AD providers reject -LiteralPath for Get-Acl -Audit on Windows PowerShell 5.1 (lab-verified on srv2016 and
-    # dc2016: the AD provider reports '//RootDSE/<DN>' not found); use -Path there.
+    # The registry and AD providers reject -LiteralPath for Get-Acl -Audit on Windows PowerShell 5.1 (verified on Windows Server 2016:
+    # the AD provider reports '//RootDSE/<DN>' not found); use -Path there.
     if ($Provider -in 'Registry', 'AD') { $acl = Get-Acl -Path $psPath -Audit } else { $acl = Get-Acl -LiteralPath $psPath -Audit }
     return [string]$acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Audit)
 }
@@ -246,7 +246,7 @@ function Get-BaselineDomainNc {
 
 function Get-BaselineSysvolPolicies {
     # Local path of the domain's Policies folder. The SYSVOL share points at <root>\sysvol, which holds one junction per domain
-    # DNS name (lab-verified on dc2016: C:\Windows\SYSVOL\sysvol\c16.cloner.local\Policies); '<share path>\Policies' does not exist.
+    # DNS name (for example, C:\Windows\SYSVOL\sysvol\source.example.invalid\Policies); '<share path>\Policies' does not exist.
     param([string]$DnsRoot)
     $share = Get-SmbShare -Name SYSVOL -ErrorAction Stop
     if (@($share).Count -ne 1 -or -not $share.Path) { throw 'Could not resolve the local SYSVOL share path.' }
@@ -419,14 +419,14 @@ function Set-BaselineChannel {
     if (-not $current.Exists -or [bool]$current.Enabled -ne [bool]$State.Enabled) { $args += ('/e:' + ([string]([bool]$State.Enabled)).ToLower()) }
     if ($State.Type -notin @('Analytic', 'Debug')) {
         # Send retention/autoBackup only when they differ from the live channel: wevtutil validates the pair together, so resending an
-        # unchanged but unusual captured pair (Application on srv2016 had retention=false with autoBackup=true) is rejected with
-        # exit 87 even though nothing needs to change (lab-verified, task 25).
+        # unchanged but unusual captured pair (Application was observed with retention=false and autoBackup=true) is rejected with
+        # exit 87 even though nothing needs to change (verified on Windows Server 2016).
         if (-not $current.Exists -or $null -eq $current.Retention -or [bool]$current.Retention -ne [bool]$State.Retention) { $args += ('/rt:' + ([string]([bool]$State.Retention)).ToLower()) }
         if (-not $current.Exists -or $null -eq $current.AutoBackup -or [bool]$current.AutoBackup -ne [bool]$State.AutoBackup) { $args += ('/ab:' + ([string]([bool]$State.AutoBackup)).ToLower()) }
     }
     if ($State.ChannelAccess) { $args += ('/ca:' + $State.ChannelAccess) }
     # Analytic/Debug channels ask for confirmation when they are enabled; without /q:true wevtutil waits for input forever
-    # (lab-verified on dc2016 with Microsoft-Windows-DNSServer/Analytical).
+    # (verified with Microsoft-Windows-DNSServer/Analytical on Windows Server 2016).
     if ($State.Type -in @('Analytic', 'Debug')) { $args += '/q:true' }
     $r = Invoke-BaselineNative -File 'wevtutil.exe' -Arguments $args
     if ($r.ExitCode -ne 0) { throw "wevtutil sl '$Name' failed with exit code $($r.ExitCode): $($r.Output -join ' ')" }

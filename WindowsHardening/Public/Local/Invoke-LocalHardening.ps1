@@ -73,7 +73,7 @@ function Invoke-LocalHardening {
         need a service restart or later policy refresh, and a domain GPO still wins on domain members.
         No full-run Restore exists. See docs/local-step-disposition.md and docs/local-section-restore.md.
     .EXAMPLE
-        Invoke-LocalHardening -NoPrompt -SplunkIP 10.0.0.5 -OptIn StrictAuth -SkipSection SmbAccess
+        Invoke-LocalHardening -NoPrompt -SplunkIP 192.0.2.5 -OptIn StrictAuth -SkipSection SmbAccess
     .EXAMPLE
         Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -BundlePath .\LocalPolicy.zip -LgpoPath C:\Tools\LGPO.exe
     #>

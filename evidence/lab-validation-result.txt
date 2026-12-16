@@ -1,0 +1,23 @@
+# Lab validation summary for the WindowsHardening local catalog.
+# Generated at publish time from build commit 7ce6c6bab1b7; lab hostnames, IPs, internal DNS names and run IDs removed.
+# Format: <Evidence.Status>|<recorded evidence line>
+LabReadOnly|ENTRY|lab|CommonBaseline.WDigestUseLogonCredentialOff|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest|UseLogonCredential|REG_DWORD|0
+LabReadOnly|ENTRY|lab|CommonBaseline.WDigestNegotiateOff|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest|Negotiate|REG_DWORD|0
+LabReadOnly|ENTRY|lab|CommonBaseline.LsaNoLMHash|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\Lsa|NoLMHash|REG_DWORD|1
+LabReadOnly|ENTRY|lab|CommonBaseline.WorkstationPlainTextPasswordOff|Observed|true|HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters|EnablePlainTextPassword|REG_DWORD|0
+LabReadOnly|ENTRY|lab|CommonBaseline.WorkstationSigningEnable|Observed|true|HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters|EnableSecuritySignature|REG_DWORD|1
+LabReadOnly|ENTRY|lab|CommonBaselineStrict.SmbClientSigningRequired|Observed|false|HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters|RequireSecuritySignature|REG_DWORD|0
+LabReadOnly|ENTRY|lab|CommonBaselineStrict.NtlmMinClientSec128|Observed|false|HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0|NTLMMinClientSec|REG_DWORD|536870912
+LabReadOnly|ENTRY|lab|CommonBaselineStrict.NtlmMinServerSec128|Observed|false|HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0|NTLMMinServerSec|REG_DWORD|536870912
+LabReadOnly|ENTRY|lab|CommonBaselineStrict.RestrictRemoteSamAdminsOnly|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\Lsa|RestrictRemoteSAM|REG_SZ|O:BAG:BAD:(A;;RC;;;BA)
+LabReadOnly|ENTRY|lab|CommonBaselineStrict.LdapClientIntegrityRequireSigning|Observed|false|HKLM\SYSTEM\CurrentControlSet\Services\LDAP|LDAPClientIntegrity|REG_DWORD|1
+LabImport|  - NameResolution.LlmnrOff HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient EnableMulticast = 0 -> PASS (was ABSENT)
+LabImport|  - NameResolution.MdnsOffDnscache HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters EnableMDNS: ABSENT -> 0, PASS
+LabImport|  - NameResolution.WpadAutoDetectOff HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp DisableWpad = 1 -> PASS (was ABSENT); netsh winhttp: direct access
+LabReadOnly|ENTRY|lab|SmbAccess.SigningEnable|Observed|false|HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters|EnableSecuritySignature|REG_DWORD|0
+LabReadOnly|ENTRY|lab|SmbAccess.SigningRequire|Observed|false|HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters|RequireSecuritySignature|REG_DWORD|0
+LabReadOnly|ENTRY|lab|SmbAccess.RestrictAnonymous|Observed|false|HKLM\SYSTEM\CurrentControlSet\Control\Lsa|RestrictAnonymous|REG_DWORD|0
+LabReadOnly|ENTRY|lab|SmbAccess.RestrictAnonymousSam|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\Lsa|RestrictAnonymousSAM|REG_DWORD|1
+LabReadOnly|ENTRY|lab|SmbAccess.EveryoneExcludesAnonymous|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\Lsa|EveryoneIncludesAnonymous|REG_DWORD|0
+LabReadOnly|ENTRY|lab|SmbAccess.RestrictNullSessAccess|Observed|true|HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters|RestrictNullSessAccess|REG_DWORD|1
+LabReadOnly|ENTRY|lab|SmbAccess.GuestAccountDisabled|Observed|true|template:System Access|EnableGuestAccount|TemplateValue|0
