@@ -47,7 +47,6 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'fDenyTSConnections policy is honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 RDP Access'); Interaction = 'CCDC v1 RDP Access sets this same value to keep RDP open. On domain members the domain GPO wins over local policy, so this entry only takes effect on standalone machines or where that GPO is not linked. Intentional per-role divergence, not a defect: the domain script asks the operator about remote management and the domain GPO keeps RDP available, while local deny/off is the standalone posture when this opt-in section is selected.' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'OptIn'
         }
@@ -71,7 +70,6 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'NLA policy is honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 RDP Access'); Interaction = 'CCDC v1 RDP Access sets this same value. On domain members the domain GPO wins over local policy, so the local value only matters on standalone machines or where that GPO is not linked. Intentional per-role divergence, not a defect: the domain script asks the operator about remote management and the domain GPO keeps RDP available, while local deny/off is the standalone posture when this opt-in section is selected.' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'OptIn'
         }

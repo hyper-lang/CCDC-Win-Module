@@ -36,7 +36,6 @@
                 Server2025 = @{ Status = 'Partial'; Note = 'Microsoft documents the LSA protection feature for Server 2025, but does not establish RunAsPPL value 2 enforcement there. Not applied pending native evidence.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'OptIn'
         }

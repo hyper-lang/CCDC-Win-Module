@@ -44,7 +44,6 @@
                 Server2025 = @{ Status = 'Supported'; Note = 'AllowAutoConfig policy is honored.' }
             }
             DomainPrecedence = @{ Overlaps = @('CCDC v1 WinRM Access'); Interaction = 'CCDC v1 WinRM Access sets AllowAutoConfig (with IPv4Filter, IPv6Filter and WinRM Start) to keep WinRM open. On domain members the domain GPO wins over local policy, so this entry only takes effect on standalone machines or where that GPO is not linked. Intentional per-role divergence, not a defect: the domain script asks the operator about remote management and the domain GPO keeps WinRM available, while local deny/off is the standalone posture when this opt-in section is selected.' }
-            Evidence        = @{ Status = 'Untested'; Reference = '' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'OptIn'
         }

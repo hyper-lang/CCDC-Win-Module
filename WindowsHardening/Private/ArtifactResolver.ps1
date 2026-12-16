@@ -53,8 +53,10 @@ function Get-CcdcLocalRepoRoot {
     return ,@($result)
 }
 
-# Resolve one artifact. Returns [pscustomobject] Name, Path, Source (Url|Local), Origin, Sha256,
-# LastWriteTimeUtc, AgeDays, Stale. Throws one clear message when neither source works.
+# Resolve one artifact. Returns [pscustomobject] Name, Path, Source (Url|Local|Cached), Origin, Sha256,
+# LastWriteTimeUtc, AgeDays, Stale, Cached. Throws one clear message when neither source works.
+# With -EnableHttpCache, a HEAD/ETag check skips a re-download when the remote copy is unchanged,
+# and a previously downloaded copy is used (with a warning) when the download fails.
 function Resolve-CcdcArtifact {
     [CmdletBinding()]
     param(
@@ -66,6 +68,7 @@ function Resolve-CcdcArtifact {
         [string[]]$LocalRoot = @(),                                 # explicit roots searched first
         [switch]$OfflineOnly,
         [int]$StaleAfterDays = $script:CcdcArtifactStaleAfterDays,
+        [switch]$EnableHttpCache,
         [object]$State
     )
 
@@ -76,18 +79,79 @@ function Resolve-CcdcArtifact {
 
     $downloadError = $null
     if ($Uri -and -not $OfflineOnly) {
+        $etagPath = "$DestinationPath.etag"
+        $cachedFile = $null
+        $storedEtag = $null
+        if ($EnableHttpCache -and (Test-Path -LiteralPath $DestinationPath -PathType Leaf)) {
+            $cachedItem = Get-Item -LiteralPath $DestinationPath -ErrorAction SilentlyContinue
+            if ($cachedItem -and $cachedItem.Length -gt 0 -and (Test-Path -LiteralPath $etagPath -PathType Leaf)) {
+                $storedEtag = (Get-Content -LiteralPath $etagPath -Raw -ErrorAction SilentlyContinue)
+                if ($storedEtag) { $storedEtag = $storedEtag.Trim() }
+                if ($storedEtag) { $cachedFile = $cachedItem }
+            }
+        }
+        $remoteChangedKnown = $false
+        $remoteEtag = $null
+        if ($cachedFile) {
+            # A previous download is cached: ask the server whether it changed before downloading again.
+            try {
+                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+                $head = Invoke-WebRequest -Uri $Uri -Method Head -UseBasicParsing -ErrorAction Stop
+                $remoteEtag = $null
+                # PS 7 returns header values as a collection; take the single ETag value.
+                if ($head -and $head.Headers) { $remoteEtag = @($head.Headers['ETag'])[0] }
+                if ($remoteEtag) { $remoteEtag = $remoteEtag.Trim() }
+                if ($remoteEtag -and ($remoteEtag -eq $storedEtag)) {
+                    $hash = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256 -ErrorAction Stop).Hash
+                    $age = [math]::Floor(([datetime]::UtcNow - $cachedFile.LastWriteTimeUtc).TotalDays)
+                    Write-CcdcArtifactMessage -Level Info -State $State -Message "Artifact $Name ($PackageLabel) source: cached copy $DestinationPath (ETag $remoteEtag matches; download skipped); SHA-256 $hash"
+                    return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Cached'; Origin = $Uri; Sha256 = $hash; LastWriteTimeUtc = $cachedFile.LastWriteTimeUtc; AgeDays = $age; Stale = $false; Cached = $true }
+                }
+                if ($remoteEtag) { $remoteChangedKnown = $true }
+            } catch {
+                Write-CcdcArtifactMessage -Level Info -State $State -Message "Artifact $Name ($PackageLabel): could not check for updates (HEAD request failed: $($_.Exception.Message)); downloading."
+            }
+        }
         $tmp = "$DestinationPath.download"
         try {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             Invoke-WebRequest -Uri $Uri -OutFile $tmp -UseBasicParsing -ErrorAction Stop
             if (-not (Test-Path -LiteralPath $tmp -PathType Leaf) -or (Get-Item -LiteralPath $tmp -ErrorAction Stop).Length -eq 0) { throw 'The downloaded file is empty.' }
             Move-Item -LiteralPath $tmp -Destination $DestinationPath -Force -ErrorAction Stop
+            if ($EnableHttpCache) {
+                # The GET response carries no headers under PowerShell 7 (-OutFile returns $null),
+                # so take the ETag from the HEAD check when one ran, else ask for it now.
+                $newEtag = $remoteEtag
+                if (-not $newEtag) {
+                    try {
+                        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+                        $after = Invoke-WebRequest -Uri $Uri -Method Head -UseBasicParsing -ErrorAction Stop
+                        if ($after -and $after.Headers) { $newEtag = @($after.Headers['ETag'])[0] }
+                    } catch { $newEtag = $null }
+                }
+                if ($newEtag) { Set-Content -LiteralPath $etagPath -Value $newEtag.Trim() -NoNewline -ErrorAction SilentlyContinue }
+                else { Remove-Item -LiteralPath $etagPath -Force -ErrorAction Ignore }
+            }
             $hash = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256 -ErrorAction Stop).Hash
             Write-CcdcArtifactMessage -Level Info -State $State -Message "Artifact $Name ($PackageLabel) source: URL $Uri; SHA-256 $hash"
-            return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Url'; Origin = $Uri; Sha256 = $hash; LastWriteTimeUtc = [datetime]::UtcNow; AgeDays = 0; Stale = $false }
+            return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Url'; Origin = $Uri; Sha256 = $hash; LastWriteTimeUtc = [datetime]::UtcNow; AgeDays = 0; Stale = $false; Cached = $false }
         } catch {
             Remove-Item -LiteralPath $tmp -Force -ErrorAction Ignore
             $downloadError = $_.Exception.Message
+            if ($EnableHttpCache -and (Test-Path -LiteralPath $DestinationPath -PathType Leaf)) {
+                $cachedItem = Get-Item -LiteralPath $DestinationPath -ErrorAction SilentlyContinue
+                if ($cachedItem -and $cachedItem.Length -gt 0) {
+                    $hash = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256 -ErrorAction Stop).Hash
+                    $age = [math]::Floor(([datetime]::UtcNow - $cachedItem.LastWriteTimeUtc).TotalDays)
+                    $stale = ($age -gt $StaleAfterDays)
+                    $why = if ($remoteChangedKnown) { 'the remote copy changed but the download failed' } else { 'the download failed and the update check did not succeed' }
+                    Write-CcdcArtifactMessage -Level Warning -State $State -Message "Could not download $Name ($PackageLabel) from '$Uri': $downloadError. Using cached copy $DestinationPath ($why); SHA-256 $hash; last modified $($cachedItem.LastWriteTimeUtc.ToString('u')) ($age day(s) old). This may not be the current online version."
+                    if ($stale) {
+                        Write-CcdcArtifactMessage -Level Warning -State $State -Message "STALE CACHED COPY: $Name is $age days old (threshold $StaleAfterDays). Refresh it before relying on it."
+                    }
+                    return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Cached'; Origin = $Uri; Sha256 = $hash; LastWriteTimeUtc = $cachedItem.LastWriteTimeUtc; AgeDays = $age; Stale = $stale; Cached = $true }
+                }
+            }
             Write-CcdcArtifactMessage -Level Warning -State $State -Message "Could not download $Name ($PackageLabel) from '$Uri': $downloadError. Trying a local repository copy."
         }
     }
@@ -118,7 +182,7 @@ function Resolve-CcdcArtifact {
                 if ($stale) {
                     Write-CcdcArtifactMessage -Level Warning -State $State -Message "STALE LOCAL COPY: $Name is $age days old (threshold $StaleAfterDays). Refresh the repo copy before relying on it."
                 }
-                return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Local'; Origin = $item.FullName; Sha256 = $hash; LastWriteTimeUtc = $item.LastWriteTimeUtc; AgeDays = $age; Stale = $stale }
+                return [pscustomobject]@{ Name = $Name; Path = $DestinationPath; Source = 'Local'; Origin = $item.FullName; Sha256 = $hash; LastWriteTimeUtc = $item.LastWriteTimeUtc; AgeDays = $age; Stale = $stale; Cached = $false }
             }
         }
     }

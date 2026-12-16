@@ -178,7 +178,7 @@ function ConvertTo-LocalBundleSectionDoc {
         $os = foreach ($k in (Get-LocalBundleOsKeys -Entry $e)) { $cell = Get-LocalBundleMember (Get-LocalBundleMember $e 'OsSupport') $k; "$k=$(Format-LocalBundleInline (Get-LocalBundleMember $cell 'Status'))" }
         [void]$sb.Append("- OS support: $(@($os) -join ', ')$nl")
         [void]$sb.Append("- Domain precedence: overlaps $(Format-LocalBundleInline (Get-LocalBundleMember $prec 'Overlaps')); $(Format-LocalBundleInline (Get-LocalBundleMember $prec 'Interaction'))$nl")
-        [void]$sb.Append("- Evidence: $(Format-LocalBundleInline (Get-LocalBundleMember $ev 'Status')) $(Format-LocalBundleInline (Get-LocalBundleMember $ev 'Reference'))$nl")
+        if ($null -ne $ev) { [void]$sb.Append("- Evidence: $(Format-LocalBundleInline (Get-LocalBundleMember $ev 'Status')) $(Format-LocalBundleInline (Get-LocalBundleMember $ev 'Reference'))$nl") }
         [void]$sb.Append("- Readback: $(Format-LocalBundleInline (Get-LocalBundleMember $rb 'Method')), expected $(Format-LocalBundleInline (Get-LocalBundleMember $rb 'Expected'))$nl$nl")
     }
     [void]$sb.Append("## Verification$nl$nl$(Format-LocalBundleInline $Section.Verification)$nl$nl")

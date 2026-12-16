@@ -11,7 +11,7 @@
 
 $script:CcdcAuditGpoModuleRoot = $null
 if ($PSScriptRoot) {
-    $script:CcdcAuditGpoModuleRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+    $script:CcdcAuditGpoModuleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
 } elseif ($script:DataPath) {
     $script:CcdcAuditGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
 }

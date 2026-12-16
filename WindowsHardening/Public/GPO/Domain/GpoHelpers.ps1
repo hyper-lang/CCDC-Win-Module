@@ -2,7 +2,7 @@
 
 $script:CcdcGpoModuleRoot = $null
 if ($PSScriptRoot) {
-    $script:CcdcGpoModuleRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+    $script:CcdcGpoModuleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
 } elseif ($script:DataPath) {
     $script:CcdcGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
 }
@@ -89,7 +89,7 @@ function Get-CcdcGpoArchive {
     # Internet first; falls back to a local BYU-CCDC repo copy (see Resolve-CcdcArtifact).
     $name = [IO.Path]::GetFileName(([uri]$Uri).AbsolutePath)
     if (-not $name) { $name = Split-Path -Path $Path -Leaf }
-    $resolveArgs = @{ Name = $name; Uri = $Uri; DestinationPath = $Path; PackageLabel = $PackageLabel }
+    $resolveArgs = @{ Name = $name; Uri = $Uri; DestinationPath = $Path; PackageLabel = $PackageLabel; EnableHttpCache = $true }
     if ($script:CcdcGpoRunState) { $resolveArgs.State = $script:CcdcGpoRunState }   # set by Invoke-DomainHardening so warnings reach the run log
     $artifact = Resolve-CcdcArtifact @resolveArgs
     return $artifact.Path
@@ -113,6 +113,42 @@ function Get-CcdcDraftArchiveBackupRoot {
         }
     }
     throw "Draft package contains no GPO backups under '$ExtractRoot'."
+}
+
+# Extract a draft GPO archive only when its bytes changed since the last extraction.
+# The SHA-256 of the zip that produced the current extract is recorded in a sidecar
+# next to the extract root ("<ExtractRoot>.sha256"); when the zip's hash matches the
+# recorded one, the existing extract is reused and the (slow) Expand-Archive is skipped.
+# A missing or mismatched sidecar, or a missing extract root, falls back to a fresh
+# extraction, so a cache problem can never leave a stale or absent extract in place.
+function Expand-CcdcGpoArchiveIfChanged {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$ArchivePath,
+        [Parameter(Mandatory=$true)][string]$ExtractRoot,
+        [Parameter(Mandatory=$true)][string]$PackageLabel,
+        [Parameter(Mandatory=$true)][string]$ErrorLabel
+    )
+
+    $hash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256 -ErrorAction Stop).Hash
+    $sidecar = "$ExtractRoot.sha256"
+    $recorded = $null
+    if (Test-Path -LiteralPath $sidecar -PathType Leaf) {
+        $recorded = (Get-Content -LiteralPath $sidecar -Raw -ErrorAction SilentlyContinue)
+        if ($recorded) { $recorded = $recorded.Trim() }
+    }
+    if ($recorded -and ($recorded -eq $hash) -and (Test-Path -LiteralPath $ExtractRoot -PathType Container)) {
+        Write-Status -Level Info "GPO archive extract skipped (cached): $PackageLabel SHA-256 $hash matches the recorded extract; reusing '$ExtractRoot'."
+        return
+    }
+    if (Test-Path -LiteralPath $ExtractRoot) {
+        Remove-Item -LiteralPath $ExtractRoot -Recurse -Force -ErrorAction Stop
+    }
+    New-Item -Path $ExtractRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
+    try { Expand-Archive -LiteralPath $ArchivePath -DestinationPath $ExtractRoot -Force -ErrorAction Stop }
+    catch { throw "$ErrorLabel is not a readable ZIP: $($_.Exception.Message)" }
+    Set-Content -LiteralPath $sidecar -Value $hash -NoNewline -ErrorAction Stop
+    Write-Status -Level Info "GPO archive extracted: $PackageLabel SHA-256 $hash to '$ExtractRoot'."
 }
 
 function Initialize-CcdcGpoDraftEnvironment {
@@ -162,12 +198,7 @@ function Initialize-CcdcGpoDraftEnvironment {
         }
         $extractFolderName = if ($script:CcdcGpoUsesSplitDraft) { 'CoreDraft' } else { 'FullDraft' }
         $extractRoot = Join-Path $CachePath $extractFolderName
-        if (Test-Path -LiteralPath $extractRoot) {
-            Remove-Item -LiteralPath $extractRoot -Recurse -Force -ErrorAction Stop
-        }
-        New-Item -Path $extractRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
-        try { Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force -ErrorAction Stop }
-        catch { throw "Draft GPO package is not a readable ZIP: $($_.Exception.Message)" }
+        Expand-CcdcGpoArchiveIfChanged -ArchivePath $archivePath -ExtractRoot $extractRoot -PackageLabel $(if ($script:CcdcGpoUsesSplitDraft) { 'Core draft GPO package' } else { 'Draft package' }) -ErrorLabel 'Draft GPO package'
         $backupRoot = Get-CcdcDraftArchiveBackupRoot -ExtractRoot $extractRoot
     }
 
@@ -196,29 +227,21 @@ function Initialize-CcdcAdditionalGpoDraftEnvironment {
 
     if (-not $script:CcdcGpoUsesSplitDraft) { return $BackupRoot }
     if ($script:CcdcGpoAdditionalDraftLoaded) { return $script:CcdcGpoAdditionalDraftBackupRoot }
-    $archivePath = $script:CcdcGpoAdditionalDraftArchivePath
-    if (-not $archivePath -or -not (Test-Path -LiteralPath $archivePath -PathType Leaf)) {
-        $archivePath = Join-Path $script:CcdcGpoArchiveExtractRoot 'GPO-Additional.zip'
-        Get-CcdcGpoArchive -Uri $script:CcdcAdditionalGpoArchiveUri -Path $archivePath -PackageLabel 'additional GPO package' | Out-Null
-        $script:CcdcGpoAdditionalDraftArchivePath = $archivePath
-    }
+    # Always resolve through the (ETag-checked) archive fetcher: the old Test-Path shortcut
+    # reused a previously downloaded zip with no freshness check, so a stale Additional zip
+    # could be served forever after a publish.
+    $archivePath = Join-Path $script:CcdcGpoArchiveExtractRoot 'GPO-Additional.zip'
+    Get-CcdcGpoArchive -Uri $script:CcdcAdditionalGpoArchiveUri -Path $archivePath -PackageLabel 'additional GPO package' | Out-Null
+    $script:CcdcGpoAdditionalDraftArchivePath = $archivePath
 
     $additionalExtractRoot = Join-Path $script:CcdcGpoArchiveExtractRoot 'AdditionalDraft'
-    if (Test-Path -LiteralPath $additionalExtractRoot) {
-        Remove-Item -LiteralPath $additionalExtractRoot -Recurse -Force -ErrorAction Stop
-    }
-    New-Item -Path $additionalExtractRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
-    try {
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $additionalExtractRoot -Force -ErrorAction Stop
-    } catch {
-        throw "Additional draft GPO package is not a readable ZIP: $($_.Exception.Message)"
-    }
+    Expand-CcdcGpoArchiveIfChanged -ArchivePath $archivePath -ExtractRoot $additionalExtractRoot -PackageLabel 'Additional draft GPO package' -ErrorLabel 'Additional draft GPO package'
 
     $additionalBackupRoot = Get-CcdcDraftArchiveBackupRoot -ExtractRoot $additionalExtractRoot
     Assert-CcdcDraftBackups -BackupRoot $additionalBackupRoot -RequiredNames $script:CcdcAdditionalDraftGpos -PackageLabel 'Additional draft GPO package'
     $script:CcdcGpoAdditionalDraftBackupRoot = $additionalBackupRoot
     $script:CcdcGpoAdditionalDraftLoaded = $true
-    Write-Status -Level Info 'Additional GPO archive extracted and validated for the selected optional GPOs'
+    Write-Status -Level Info 'Additional GPO archive validated for the selected optional GPOs'
     return $additionalBackupRoot
 }
 
@@ -355,7 +378,7 @@ function Resolve-CcdcGpoDraftBackupRoot {
     if ($DraftPath) {
         $candidates += $DraftPath
     } else {
-        $moduleRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+        $moduleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
         $repoDraft = Join-Path (Split-Path -Path $moduleRoot -Parent) 'gpo-v1\expanded-draft-package'
         $candidates += $repoDraft
         $candidates += 'C:\GPO-v1\expanded-draft-package'

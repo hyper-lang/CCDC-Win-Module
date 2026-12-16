@@ -80,7 +80,7 @@ function Link-DomainAsrGpo {
         # Query every direct link before import, even when absence is expected. Any
         # enumeration error aborts before policy mutation; enabled links are protected
         # while the GPO ACL is inspected or changed.
-        $webLinks = @(Get-CcdcAsrDirectWebshellLinks -Name $webName)
+        $webLinks = @(Get-CcdcAsrDirectWebshellLinks -Name $webName -AsrBackupPath $backupRoot)
         foreach ($link in $webLinks) {
             if ($link.Enabled) {
                 Set-GPLink -Name $webName -Target $link.Target -LinkEnabled No -Enforced $(if ($link.Enforced) { 'Yes' } else { 'No' }) -ErrorAction Stop | Out-Null
@@ -110,7 +110,7 @@ function Link-DomainAsrGpo {
         } else {
             if ($exchange.Applicability -ne 'Absent') { throw 'Exchange applicability is unresolved; refusing to report Webshell as not applicable.' }
             Write-Status -Level Skip 'Webshell ASR rule not applicable: Exchange absence verified' -State $State
-            $stale = @(Get-CcdcAsrDirectWebshellLinks -Name $webName)
+            $stale = @(Get-CcdcAsrDirectWebshellLinks -Name $webName -AsrBackupPath $backupRoot)
             if ($stale.Count -gt 0) {
                 # Verified absence means no computer should retain Apply. Disable first, then
                 # remove application rights; keep read permissions intact for administrators.

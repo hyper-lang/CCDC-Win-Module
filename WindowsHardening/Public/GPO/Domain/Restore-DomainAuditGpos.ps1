@@ -29,7 +29,7 @@
 $script:CcdcRestorePollSeconds = 5
 $script:CcdcRestoreModuleRoot = $null
 if ($PSScriptRoot) {
-    $script:CcdcRestoreModuleRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+    $script:CcdcRestoreModuleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
 } elseif ($script:DataPath) {
     $script:CcdcRestoreModuleRoot = Split-Path -Path $script:DataPath -Parent
 }

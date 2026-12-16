@@ -13,16 +13,16 @@
         'Invoke-WindowsHardening'
         'Invoke-DomainHardening'
         'Invoke-HardeningMenu'
-
-        # -- Public/Local/ ---------------------------------------------------
         'Invoke-LocalHardening'
+
+        # -- Public/GPO/Local/ ---------------------------------------------------
         'Test-LocalHardening'
-        'Restore-LocalHardeningSection'
 
         # -- Public/Backups/ --------------------------------------------------
         'New-HardeningVssSnapshot'
+        'Restore-LocalHardeningSection'
 
-        # -- Public/GPO/ -----------------------------------------------------
+        # -- Public/GPO/Domain/ -----------------------------------------------------
         'Backup-DomainGpos'
         'Link-DcAllowAdGpo'
         'Link-DomainFirewallGpo'

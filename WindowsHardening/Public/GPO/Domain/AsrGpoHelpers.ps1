@@ -260,7 +260,7 @@ function Set-CcdcAsrWebshellFilter {
 # A direct link anywhere in the forest can apply the policy, so an incomplete inventory fails closed.
 function Get-CcdcAsrDirectWebshellLinks {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$Name)
+    param([Parameter(Mandatory=$true)][string]$Name, [string]$AsrBackupPath)
     $domain = Get-ADDomain -ErrorAction Stop
     $targets = @([string]$domain.DistinguishedName)
     $targets += @(Get-ADOrganizationalUnit -Filter * -SearchBase $domain.DistinguishedName -SearchScope Subtree -ErrorAction Stop | ForEach-Object { [string]$_.DistinguishedName })
@@ -273,7 +273,11 @@ function Get-CcdcAsrDirectWebshellLinks {
         # the bundled backup's source GPO GUID; only a definite not-found is safe
         # to treat this way. Permission/provider failures remain fail-closed.
         if ([string]$_.FullyQualifiedErrorId -notmatch '^Gpo(WithNameNotFound|NotFound)(,|$)') { throw }  # real Get-GPO -Name miss: GpoWithNameNotFound (lab-verified 2016/2019)
-        $backupRoot = Get-CcdcAsrGpoBackupRoot
+        # The caller already knows the ASR backup root (Link-DomainAsrGpo resolved it before
+        # import). Never resolve it here: the no-argument fallback re-initializes the whole
+        # draft environment mid-run (re-downloads/re-extracts Core, resets Additional state).
+        if (-not $AsrBackupPath) { throw 'Get-CcdcAsrDirectWebshellLinks requires -AsrBackupPath.' }
+        $backupRoot = Get-CcdcAsrGpoBackupRoot -AsrBackupPath $AsrBackupPath
         $backupIds = @()
         foreach ($dir in @(Get-ChildItem -LiteralPath $backupRoot -Directory -Force -ErrorAction Stop)) {
             $infoPath = Join-Path $dir.FullName 'bkupInfo.xml'

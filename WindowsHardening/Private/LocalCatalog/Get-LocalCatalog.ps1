@@ -314,7 +314,11 @@ function Test-LocalCatalogData {
                 if (($dp.Interaction -notmatch '(?i)domain') -or ($dp.Interaction -notmatch '(?i)wins|precedence')) { $errors.Add("$ew : DomainPrecedence.Interaction must state that the domain GPO wins on domain members") }
             } else { $errors.Add("$ew : DomainPrecedence must be @{ Overlaps = string[]; Interaction = '...' }") }
             $ev = $e.Evidence
-            if ($ev -is [hashtable] -and $ev.Status -cin 'Untested', 'FrozenPackageLab', 'LabReadOnly', 'LabImport' -and $ev.Reference -is [string]) {
+            if ($null -eq $ev) {
+                # No evidence claim: a catalog without evidence metadata is valid.
+                # Presence is enforced by the build-repo data tests, not by this
+                # gate, so the product export can ship no Evidence at all.
+            } elseif ($ev -is [hashtable] -and $ev.Status -cin 'Untested', 'FrozenPackageLab', 'LabReadOnly', 'LabImport' -and $ev.Reference -is [string]) {
                 if ($ev.Status -cne 'Untested' -and -not $ev.Reference.Trim()) { $errors.Add("$ew : Evidence.Reference is required unless Status is Untested") }
                 if ($ev.Status -cin 'FrozenPackageLab', 'LabReadOnly', 'LabImport' -and $ev.Reference -notmatch '(?i)(?:^|[/\\])[^/\\]*(?:result|transcript|run[-_ ]?log)[^/\\]*\.(?:txt|log|json|csv|md)$') { $errors.Add("$ew : lab evidence reference must identify a completed result artifact, not a definition or expected-results procedure") }
             } else { $errors.Add("$ew : Evidence must be @{ Status = Untested/FrozenPackageLab/LabReadOnly/LabImport; Reference = '...' }") }
