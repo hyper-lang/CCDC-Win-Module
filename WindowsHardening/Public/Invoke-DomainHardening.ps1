@@ -78,7 +78,7 @@ function Invoke-DomainHardening {
         Names of previously added domain port rules to remove.
     .PARAMETER AuditGpoSourcePath
         Optional folder holding AuditGpoBackupIndex.json and manifest.xml for the advanced
-        auditing GPOs. Default: the bundled Data\GpoBackups\DomainAudit. A bad path fails the
+        auditing GPOs. Default: Backups/DomainAudit in the active GPO package. A bad path fails the
         audit step before any change; it never falls back to the bundled backups.
     .PARAMETER AuditDeploymentParameter
         Optional hashtable of advanced-auditing deployment parameters (see AuditGpoSpec.psd1).
@@ -106,7 +106,7 @@ function Invoke-DomainHardening {
         does not remove an existing ASR GPO link.
     .PARAMETER AsrBackupPath
         Folder holding the ASR GPO backups. Defaults to the bundled
-        WindowsHardening\Data\GpoBackups\DomainAsr folder.
+        Backups/DomainAsr folder in the active GPO package.
     .PARAMETER AsrExclusionPath
         Narrow file or folder paths to exclude from ASR rules (default: none). Applied to the main ASR
         GPO only, via 'Exclude files and paths from Attack Surface Reduction Rules'. Every exclusion
@@ -216,8 +216,9 @@ function Invoke-DomainHardening {
     $auditReady = $false
     $auditPreparation = $null
     if ($gpoReady) {
+        $auditDraftPath = if ($AuditGpoSourcePath) { $AuditGpoSourcePath } else { Join-Path $backupRoot 'DomainAudit' }
         try {
-            $auditPreparation = Initialize-CcdcDomainAuditRollback -BackupPath $domainGpoBackup
+            $auditPreparation = Initialize-CcdcDomainAuditRollback -BackupPath $domainGpoBackup -DraftPath $auditDraftPath
             $auditReady = $true
             Write-Status "Validated pre-change audit baselines on $(@($auditPreparation.Endpoints).Count) domain server/DC endpoint(s)." -State $State
         } catch {
@@ -375,7 +376,7 @@ function Invoke-DomainHardening {
     $State.NextStepLabel = 'Domain 6/16'
     if ($auditReady) {
         $auditParams = @{
-            BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $AuditGpoSourcePath
+            BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $auditDraftPath
             DeploymentParameter = $AuditDeploymentParameter; TranscriptionOutputDirectory = $AuditTranscriptionOutputDirectory
             EventLogReaderSid = $AuditEventLogReaderSid; EventLogReaderSddl = $AuditEventLogReaderSddl
             DnsAnalyticalCapacityApproved = $AuditDnsAnalyticalCapacityApproved
@@ -419,7 +420,8 @@ function Invoke-DomainHardening {
     } elseif (-not $asrSiteEvidenceOk) {
         Write-Status -Level Warning 'ASR GPO NOT applied: the pre-hardening site-link capture failed, so site links could not be rolled back. Fix the cause and rerun, or use -SkipAsr.' -State $State
     } else {
-        Link-DomainAsrGpo -AsrBackupPath $AsrBackupPath -State $State -StepLabel 'Domain 9/16' -ExclusionPath $AsrExclusionPath
+        $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
+        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 9/16' -ExclusionPath $AsrExclusionPath
     }
 
     foreach ($definition in $roleDefinitions) {

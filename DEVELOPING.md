@@ -689,10 +689,9 @@ These have all caused real bugs here.
 
 ### Local catalog
 
-The source of truth is the section data under `WindowsHardening/Data/LocalCatalog/`. Read the
-[generated local catalog](docs/local-catalog/CATALOG.md) before changing entries. The module loads
-`Private/LocalCatalog/Get-LocalCatalog.ps1` as its internal catalog accessor. Catalog changes require
-regenerating `CATALOG.md` and `LocalPolicy.zip`.
+Catalog section data lives under `WindowsHardening/Data/LocalCatalog/`. The module loads
+`Private/LocalCatalog/Get-LocalCatalog.ps1` as its internal accessor. Changes to the catalog require
+regenerating `LocalPolicy.zip`.
 
 **Parse check and export check.** This runs on Linux with `pwsh`, too:
 
@@ -741,7 +740,7 @@ The four exported ASR commands and supported public parameters are:
 | `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Get-DomainAsrAuditEvent` | `-ComputerName`, `-Since`, `-Summary`, `-State` |
 
-`Invoke-DomainHardening` applies ASR by default after the Defender Baseline at `Domain 8/15`. Use `-SkipAsr`, `-AsrBackupPath`, and `-AsrExclusionPath` as documented in README and GPO-CATALOG. Failed site-link capture is a visible warning and skips ASR so a later rollback will not lack site evidence. The bundled exports are Windows `Backup-GPO` backups based on `AsrGpoSpec.psd1`. Their backup-instance IDs are `{195103AF-D709-4DE3-94B2-313F891BC10F}` (`CCDC v1 ASR Rules`) and `{2B73D603-150C-4350-93E3-F00870FFB0AC}` (`CCDC v1 ASR Exchange Webshell`). Their source `GPOGuid` values are `{D9667BD1-5D2F-45C6-A078-07F21AEC414B}` and `{536D4F57-02F4-4380-AD42-D7EC85639F4E}`, respectively. Imported live GPO identities require separate inspection.
+Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies both ASR backups under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
 
 The four command signatures above match their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
 

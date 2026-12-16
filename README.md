@@ -144,13 +144,13 @@ For GPO-only validation, `-SkipPasswordChange` skips password and account operat
 `-SkipAdminUserRemoval` skips administrator-group membership cleanup. These switches do not
 skip GPO linking or policy refresh.
 
-See [the GPO catalog](WindowsHardening/GPO-CATALOG.md) for standard draft policies, link scope, settings, and runtime edits. Standard policies are imported from `gpo-v1`; ASR imports its bundled Windows-exported backups described below.
+The active Core or full draft package supplies the standard policies and both ASR backups.
 
 #### Attack Surface Reduction (ASR)
 
 `Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 8/15`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. If pre-hardening site-link capture fails, ASR is explicitly warned and skipped because site-link rollback evidence would be missing; the other GPO work continues. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
-Pass only narrow file or application-folder paths using `-AsrExclusionPath`. This configures the GPO's global ASR-only exclusions, not Microsoft Defender Antivirus file and folder exclusions. The configured paths apply globally across all ASR rules; folder paths cover descendants recursively, and a path without a trailing separator may be a folder on a target. Rule tables describe support for each exclusion type; per-rule honoring of ASR-only exclusions was not separately tested. See [ASR coverage and limitations](WindowsHardening/ASR-COVERAGE.md). Re-importing the ASR GPO resets rule modes and removes old exclusions, so repeat any exclusions on each hardening run.
+Pass only narrow file or application-folder paths using `-AsrExclusionPath`. This configures the GPO's global ASR-only exclusions, not Microsoft Defender Antivirus file and folder exclusions. The configured paths apply globally across all ASR rules; folder paths cover descendants recursively, and a path without a trailing separator may be a folder on a target. Rule tables describe support for each exclusion type; per-rule honoring of ASR-only exclusions was not separately tested. Re-importing the ASR GPO resets rule modes and removes old exclusions, so repeat any exclusions on each hardening run.
 
 Prerequisite inspection runs only on the DC executing the command. On each member server, inspect its own Defender state and platform version with `Get-MpComputerStatus`; domain GPO delivery does not establish that the local platform can enforce every rule. `Enable-Defender` runs only on the DC (best-effort, after the Defender Baseline GPO link step); it never configures member servers.
 
@@ -175,9 +175,9 @@ To reverse the promotion, set the rule back to Audit:
 Set-DomainAsrRuleMode -Rule 'd1e49aac-8f56-4280-b9ba-993a6d77406c' -Mode Audit
 ```
 
-Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain, OU, and captured site links; newly created ASR GPOs are unlinked and removed. `AsrSiteLinks.json` records site state. Older backups without it can be used only when no ASR policy is currently linked to a site. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection. Details and rule coverage are in the [catalog](WindowsHardening/GPO-CATALOG.md) and [coverage matrix](WindowsHardening/ASR-COVERAGE.md).
+Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain, OU, and captured site links; newly created ASR GPOs are unlinked and removed. `AsrSiteLinks.json` records site state. Older backups without it can be used only when no ASR policy is currently linked to a site. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection.
 
-Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups in `WindowsHardening/Data/GpoBackups/DomainAudit`. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable. Policy scope, migration, rollback and limitations are described in the [catalog](WindowsHardening/GPO-CATALOG.md).
+Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
 
 By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
 computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
@@ -321,7 +321,7 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
 ```
 
 - **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection` adds
-  opt-in sections (`DefenderBaseline` is default-on; see its third-party AV warning in `docs/local-catalog/CATALOG.md`); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
+  opt-in sections (`DefenderBaseline` is default-on and requires review when using third-party antivirus); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
   work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
   `-AccessRestriction RDP|WinRM|SSH` does.
 - **SSH and management ports.** SSH TCP 22 is allowed and verified before the firewall is restricted, and 3389, 5985 and 5986 allows are
@@ -345,7 +345,7 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
 - **Held and not wired.** Local ASR and auditing are held. ZeroLogon, RDP-user removal, protocol hardening and the execution policy are
   not called by the local path (recorded in `StepDisposition.psd1`).
 
-The curated local-policy catalog is documented in [docs/local-catalog/CATALOG.md](docs/local-catalog/CATALOG.md). Its source data is in `WindowsHardening/Data/LocalCatalog/`, and frozen-step coverage, including the steps the local path drops or does not wire, is recorded in `StepDisposition.psd1`. Catalog and documentation checks do not prove policy import or runtime behavior; see [DEVELOPING.md](DEVELOPING.md#local-catalog).
+The local-policy catalog data is in `WindowsHardening/Data/LocalCatalog/`. See the [developer guide](DEVELOPING.md#local-catalog) for how the module uses it.
 
 ---
 
@@ -360,7 +360,7 @@ If the pull fails it prints and logs a warning naming the artifact and the error
 3. Desktop, Downloads, Documents and the profile folder of the current user, `%SystemDrive%\CCDC-Win-Module`, `\BYU-CCDC`, `\CCDC`, `\Tools`, `\Transfer`, and `%TEMP%`.
 
 In each root it checks the root itself and up to two nested folders named like the repo (for example `D:\BYU-CCDC\CCDC-Win-Module`). Expected layout: the zips sit at the
-repo root, with `WindowsHardening/Data/GpoBackups/*` for loose backups. The first non-empty match wins.
+repo root. The first non-empty match wins.
 
 - **No silent use of a local copy.** A local copy always logs a **warning** with its path, SHA-256 and last-modified time, and says it is not the current online
   version. A copy older than 14 days also logs `STALE LOCAL COPY`. An internet pull logs `source: URL ...` with its SHA-256.

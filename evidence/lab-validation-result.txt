@@ -1,5 +1,5 @@
 # Lab validation summary for the WindowsHardening local catalog.
-# Generated at publish time from build commit 7ce6c6bab1b7; lab hostnames, IPs, internal DNS names and run IDs removed.
+# Generated at publish time from build commit 9c38d2d449cb; lab hostnames, IPs, internal DNS names and run IDs removed.
 # Format: <Evidence.Status>|<recorded evidence line>
 LabReadOnly|ENTRY|lab|CommonBaseline.WDigestUseLogonCredentialOff|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest|UseLogonCredential|REG_DWORD|0
 LabReadOnly|ENTRY|lab|CommonBaseline.WDigestNegotiateOff|Observed|true|HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest|Negotiate|REG_DWORD|0

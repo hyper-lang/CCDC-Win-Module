@@ -25,7 +25,7 @@ function Link-DomainAsrGpo {
         before retrying because the main policy may already be active.
     .PARAMETER AsrBackupPath
         Folder containing the Windows-exported ASR backups. Defaults to the bundled
-        WindowsHardening/Data/GpoBackups/DomainAsr folder.
+        Backups/DomainAsr folder in the active GPO package.
     .PARAMETER State
         Hardening state (optional; resolved automatically).
     .PARAMETER StepLabel

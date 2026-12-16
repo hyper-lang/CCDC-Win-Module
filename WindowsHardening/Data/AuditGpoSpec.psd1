@@ -8,11 +8,11 @@
     SchemaVersion = 1
     # Written into the GPO description and backup comment of every authored GPO. Cleanup only touches GPOs carrying it.
     AuthoringMarker = 'CCDC-AUDIT-GPO-AUTHORED'
-    # Expanded Windows-exported backups, relative to the module root (the WindowsHardening folder).
-    BackupRootRelative = 'Data\GpoBackups\DomainAudit'
+    # Expanded Windows-exported backups, relative to the build checkout root.
+    BackupRootRelative = 'gpo-v1\expanded-draft-package\Backups\DomainAudit'
     IndexFileName = 'AuditGpoBackupIndex.json'
-    # Folder (relative to module root) holding the startup scripts bundled into the backups.
-    ScriptSourceRelative = 'Data\AuditGpo'
+    # Folder (relative to the build checkout root) holding the startup scripts bundled into the backups.
+    ScriptSourceRelative = 'Tools\AuditGpo'
 
     Policies = @(
         @{ Key = 'Server'; DisplayName = 'CCDC Domain Advanced Auditing - Servers'; Scopes = @('All')
@@ -137,14 +137,14 @@
 
     # Files copied into Scripts\Startup next to the startup scripts but NOT run (not in psscripts.ini): the pre-state baseline
     # library, the deployment-value validator, the spec the baseline plan is derived from, and the AppLocker source XML the plan
-    # reads. Source is relative to the module root. Needed so a startup script can capture/restore the baseline on its own.
+    # reads. Source is relative to the build checkout root. Needed so a startup script can capture/restore the baseline on its own.
     StartupSupportFiles = @(
-        @{ File = 'AuditBaseline.ps1'; Source = 'Data\AuditGpo\AuditBaseline.ps1'; Scope = 'All' }
-        @{ File = 'AuditDeploymentParameters.ps1'; Source = 'Data\AuditGpo\AuditDeploymentParameters.ps1'; Scope = 'All' }
-        @{ File = 'AuditGpoSpec.psd1'; Source = 'Data\AuditGpoSpec.psd1'; Scope = 'All' }
-        @{ File = 'AppLockerAuditPolicy.xml'; Source = 'Data\AuditGpo\AppLockerAuditPolicy.xml'; Scope = 'All' }
-        @{ File = 'Set-AuditTargetedSacl.ps1'; Source = 'Data\AuditGpo\Set-AuditTargetedSacl.ps1'; Scope = 'All' }
-        @{ File = 'Set-AuditDirectorySacl.ps1'; Source = 'Data\AuditGpo\Set-AuditDirectorySacl.ps1'; Scope = 'DC' }
+        @{ File = 'AuditBaseline.ps1'; Source = 'Tools\AuditGpo\AuditBaseline.ps1'; Scope = 'All' }
+        @{ File = 'AuditDeploymentParameters.ps1'; Source = 'Tools\AuditGpo\AuditDeploymentParameters.ps1'; Scope = 'All' }
+        @{ File = 'AuditGpoSpec.psd1'; Source = 'WindowsHardening\Data\AuditGpoSpec.psd1'; Scope = 'All' }
+        @{ File = 'AppLockerAuditPolicy.xml'; Source = 'Tools\AuditGpo\AppLockerAuditPolicy.xml'; Scope = 'All' }
+        @{ File = 'Set-AuditTargetedSacl.ps1'; Source = 'Tools\AuditGpo\Set-AuditTargetedSacl.ps1'; Scope = 'All' }
+        @{ File = 'Set-AuditDirectorySacl.ps1'; Source = 'Tools\AuditGpo\Set-AuditDirectorySacl.ps1'; Scope = 'DC' }
     )
 
     # Row 52: AppLocker policy delivered through the AppLocker client-side extension (Registry.pol keys under SrpV2, written by
@@ -221,7 +221,7 @@
     }
 
     # Deployment parameters: values that must come from the deploying owner and therefore cannot ship in a backup (no fake paths,
-    # no placeholder SIDs). Applied by Set-AuditGpoDeploymentParameters (Data\AuditGpo\AuditDeploymentParameters.ps1) to the
+    # no placeholder SIDs). Applied by Set-AuditGpoDeploymentParameters (Tools\AuditGpo\AuditDeploymentParameters.ps1) to the
     # imported GPO with Set-GPRegistryValue, ONLY when the parameter is supplied; an unsupplied parameter changes nothing and is
     # reported as pending. Re-applying is idempotent (same value overwrites). Writes use {Token} substitution of the parameter value.
     # Type of a parameter selects its validation: UncPath, UncFile (Extension), Sha256, Sid, Sddl or Flag.
@@ -316,13 +316,13 @@
     PartialRows = @(
     )
 
-    # Pre-state capture/restore plan (consumed by Data\AuditGpo\AuditBaseline.ps1). Registry-backed items (RegistryPolicy,
+    # Pre-state capture/restore plan (consumed by Tools\AuditGpo\AuditBaseline.ps1). Registry-backed items (RegistryPolicy,
     # SecurityOptions, GppRegistry above) are mapped to Registry baseline items automatically, so a new payload value is
     # captured without editing this section. Everything else that persists after a policy is removed is listed here.
     # Any future payload that writes a SACL, channel, service, feature or role setting MUST add its target here.
     Baseline = @{
         SchemaVersion = 1
-        # Event channels (wevtutil gl/sl). Must equal the channel list in Data\AuditGpo\Set-AuditEventChannels.ps1 plus the
+        # Event channels (wevtutil gl/sl). Must equal the channel list in Tools\AuditGpo\Set-AuditEventChannels.ps1 plus the
         # three classic logs sized by Event Log policy and the DNS Analytical channel (conditional enablement).
         Channels = @(
             'Security', 'System', 'Application'

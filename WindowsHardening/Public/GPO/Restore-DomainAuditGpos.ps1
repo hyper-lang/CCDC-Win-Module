@@ -33,11 +33,6 @@ if ($PSScriptRoot) {
 } elseif ($script:DataPath) {
     $script:CcdcRestoreModuleRoot = Split-Path -Path $script:DataPath -Parent
 }
-$script:CcdcRestoreSysmonScript = if ($script:CcdcRestoreModuleRoot) { Join-Path (Join-Path (Join-Path $script:CcdcRestoreModuleRoot 'Data') 'AuditGpo') 'Install-AuditSysmon.ps1' } else { $null }
-$script:CcdcRestoreBaselineScript = if ($script:CcdcRestoreModuleRoot) { Join-Path (Join-Path (Join-Path $script:CcdcRestoreModuleRoot 'Data') 'AuditGpo') 'AuditBaseline.ps1' } else { $null }
-if ($script:CcdcRestoreBaselineScript -and (Test-Path -LiteralPath $script:CcdcRestoreBaselineScript -PathType Leaf)) {
-    . $script:CcdcRestoreBaselineScript
-}
 
 function Test-CcdcFileHashSidecar {
     # $null when the file matches its .sha256 sidecar, otherwise a problem text.
@@ -251,7 +246,7 @@ function Invoke-CcdcAuditEndpointBaseline {
     # Runs the baseline Test or Restore on one computer (locally, or through Invoke-Command with the library text sent as script).
     # Returns @{ Computer; Valid; Errors; Restored; Failed; Error }. Restore validates the whole baseline first (no change on refusal).
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$ComputerName, [Parameter(Mandatory = $true)][ValidateSet('Capture', 'Test', 'Restore')][string]$Action, [Parameter(Mandatory = $true)][hashtable]$Spec)
+    param([Parameter(Mandatory = $true)][string]$ComputerName, [Parameter(Mandatory = $true)][ValidateSet('Capture', 'Test', 'Restore')][string]$Action, [Parameter(Mandatory = $true)][hashtable]$Spec, [Parameter(Mandatory = $true)][string]$BaselineScript)
     $work = {
         param([string]$Action, [hashtable]$Spec)
         $r = @{ Valid = $false; Errors = @(); Restored = 0; Failed = 0; Error = $null }
@@ -279,14 +274,15 @@ function Invoke-CcdcAuditEndpointBaseline {
     }
     try {
         if (Test-CcdcLocalComputerName -Name $ComputerName) {
+            . $BaselineScript
             $r = & $work $Action $Spec
         } else {
-            $lib = [System.IO.File]::ReadAllText($script:CcdcRestoreBaselineScript)
+            $lib = [System.IO.File]::ReadAllText($BaselineScript)
             # The baseline plan resolves the AppLocker policy XML next to AuditBaseline.ps1 ($PSScriptRoot). A scriptblock has no
             # $PSScriptRoot, so the remote copy is staged as files (library + XML); the capture then plans the same AppLocker items the
             # endpoint's own startup scripts validate against. Falls back to the plain scriptblock when staging/dot-sourcing is refused.
             $alFile = if ($Spec.AppLocker) { [string]$Spec.AppLocker.PolicyFile } else { '' }
-            $alSrc = if ($alFile) { Join-Path (Split-Path -Parent $script:CcdcRestoreBaselineScript) $alFile } else { '' }
+            $alSrc = if ($alFile) { Join-Path (Split-Path -Parent $BaselineScript) $alFile } else { '' }
             $alXml = if ($alSrc -and (Test-Path -LiteralPath $alSrc -PathType Leaf)) { [System.IO.File]::ReadAllText($alSrc) } else { '' }
             $r = Invoke-Command -ComputerName $ComputerName -ErrorAction Stop -ArgumentList $lib, $Action, $Spec, $alFile, $alXml -ScriptBlock {
                 param($lib, $Action, $Spec, $alFile, $alXml)
@@ -337,9 +333,10 @@ function Invoke-CcdcAuditEndpointSysmon {
     # an unusable result and a product failure are all Ok = false; the state/config validation lives in Invoke-AuditSysmonRestore
     # (corrupt or missing recovery data is refused before anything is changed) and a repeated call is a no-op (Status NOTHING).
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$ComputerName, [Parameter(Mandatory = $true)][hashtable]$Spec, [string]$StateRoot)
+    param([Parameter(Mandatory = $true)][string]$ComputerName, [Parameter(Mandatory = $true)][hashtable]$Spec, [string]$StateRoot,
+        [Parameter(Mandatory = $true)][string]$BaselineScript, [Parameter(Mandatory = $true)][string]$SysmonScript)
     $fail = { param($why) @{ Computer = $ComputerName; Ok = $false; Status = 'FAIL'; ExitCode = $null; Error = $why } }
-    foreach ($f in $script:CcdcRestoreBaselineScript, $script:CcdcRestoreSysmonScript) {
+    foreach ($f in $BaselineScript, $SysmonScript) {
         if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { return (& $fail "Sysmon recovery script not found ($f)") }
     }
     $work = {
@@ -361,8 +358,8 @@ function Invoke-CcdcAuditEndpointSysmon {
         return $r
     }
     try {
-        $baseline = [System.IO.File]::ReadAllText($script:CcdcRestoreBaselineScript)
-        $install = [System.IO.File]::ReadAllText($script:CcdcRestoreSysmonScript)
+        $baseline = [System.IO.File]::ReadAllText($BaselineScript)
+        $install = [System.IO.File]::ReadAllText($SysmonScript)
         if (Test-CcdcLocalComputerName -Name $ComputerName) { $r = & $work $baseline $install $Spec $StateRoot }
         else { $r = Invoke-Command -ComputerName $ComputerName -ErrorAction Stop -ArgumentList $baseline, $install, $Spec, $StateRoot -ScriptBlock $work }
         $r = @($r) | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1
@@ -484,10 +481,15 @@ function Restore-DomainAuditGpos {
         if ($names.Count -eq 0) { throw 'Rollback refused, no changes made: no captured deployment endpoints are recorded.' }
         foreach ($n in ($names | Sort-Object -Unique)) { [void]$computers.Add([string]$n) }
     }
+    if ($computers.Count -gt 0) {
+        $source = Resolve-CcdcAuditGpoBackup -Spec $spec
+        $baselineScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditBaseline.ps1'
+        $sysmonScript = Get-CcdcAuditStartupFile -Source $source -Name 'Install-AuditSysmon.ps1'
+    }
     $endpointState = @{}
     $skipped = New-Object System.Collections.ArrayList
     foreach ($c in $computers) {
-        $t = Invoke-CcdcAuditEndpointBaseline -ComputerName $c -Action Test -Spec $spec
+        $t = Invoke-CcdcAuditEndpointBaseline -ComputerName $c -Action Test -Spec $spec -BaselineScript $baselineScript
         $endpointState[$c] = $t
         if ($t.Error -or -not $t.Valid) {
             $why = if ($t.Error) { $t.Error } else { @($t.Errors) -join '; ' }
@@ -638,14 +640,14 @@ function Restore-DomainAuditGpos {
                 continue
             }
             # Product recovery first (Sysmon), then the generic baseline. A failure leaves the baseline untouched and fails the run.
-            $sy = Invoke-CcdcAuditEndpointSysmon -ComputerName $c -Spec $spec
+            $sy = Invoke-CcdcAuditEndpointSysmon -ComputerName $c -Spec $spec -BaselineScript $baselineScript -SysmonScript $sysmonScript
             if (-not $sy.Ok) {
                 [void]$eps.Add([pscustomobject]@{ Computer = $c; Status = 'SysmonRecoveryFailed'; Refreshed = $true; Restored = 0; Failed = 0; Sysmon = [string]$sy.Status; Error = [string]$sy.Error })
                 [void]$errors.Add("endpoint ${c}: Sysmon recovery failed, baseline NOT restored: $($sy.Error). Re-run Restore-DomainAuditGpos to retry.")
                 Write-Status -Level 'Warning' "Endpoint ${c}: Sysmon recovery failed, baseline NOT restored: $($sy.Error)" -State $State
                 continue
             }
-            $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $c -Action Restore -Spec $spec
+            $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $c -Action Restore -Spec $spec -BaselineScript $baselineScript
             # PartialFailure is intentional and must stay: when the directory SACL owner record is Missing, Corrupt or names another
             # DC, the 3 replicated AD SACL items are not restored here and are reported as failed (never claimed as restored).
             $status = if ($r.Error -or -not $r.Valid) { 'Refused' } elseif ($r.Failed -gt 0) { 'PartialFailure' } else { 'Restored' }

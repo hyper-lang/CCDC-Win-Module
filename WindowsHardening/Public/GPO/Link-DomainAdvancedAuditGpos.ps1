@@ -1,10 +1,6 @@
 # Imports and links the two domain advanced-auditing GPOs (DC policy and server policy) from the bundled Windows-exported
-# backups under Data\GpoBackups\DomainAudit. Independent of the core/additional GPO ZIPs and of the legacy 'CCDC v1 Domain Audit'.
-#
-# Source resolution (explicit, no silent fallback):
-#   default   : <module>\Data\GpoBackups\DomainAudit (spec BackupRootRelative)
-#   -DraftPath: a folder that holds AuditGpoBackupIndex.json + manifest.xml, or has such a folder as 'DomainAudit' or 'Backups'
-#               child. When supplied and not valid the operation fails; it never falls back to the bundled backups.
+# backups under Backups/DomainAudit in the active Core or full draft archive.
+# An explicit -DraftPath can be the package folder, its Backups folder, or the indexed audit backup folder itself.
 # Backup folders are found through manifest.xml (display name + policy=<Key> comment) and cross-checked against the index
 # (BackupId, SHA-256 of every file); GUID folder names change on every re-export and are never hard-coded.
 #
@@ -21,12 +17,6 @@ if ($PSScriptRoot) {
 }
 $script:CcdcAuditGpoWmiFilterName = 'CCDC Audit - Servers and Domain Controllers'
 $script:CcdcAuditGpoWmiFilterQuery = 'SELECT * FROM Win32_OperatingSystem WHERE ProductType <> "1"'
-
-# Runtime deployment parameters (generic over the spec DeploymentParameters section).
-$script:CcdcAuditDeploymentScript = if ($script:CcdcAuditGpoModuleRoot) { Join-Path $script:CcdcAuditGpoModuleRoot 'Data\AuditGpo\AuditDeploymentParameters.ps1' } else { $null }
-if ($script:CcdcAuditDeploymentScript -and (Test-Path -LiteralPath $script:CcdcAuditDeploymentScript -PathType Leaf)) {
-    . $script:CcdcAuditDeploymentScript
-}
 
 function ConvertFrom-CseList {
     # Canonical CSE list: one "[CSE{tool1}{tool2}]" per CSE GUID (upper case, tools merged and sorted), sorted by CSE GUID.
@@ -135,18 +125,14 @@ function Resolve-CcdcAuditGpoBackup {
     # Resolves both policy backups through manifest.xml and the index. Returns @{ Root; Policies = @{ Key = @{ Name; BackupId; Folder; AuditCsv } } }.
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][hashtable]$Spec, [string]$DraftPath)
-    if ($DraftPath) {
-        $candidates = @($DraftPath, (Join-Path $DraftPath 'DomainAudit'), (Join-Path $DraftPath 'Backups'))
-    } else {
-        $candidates = @(Join-Path $script:CcdcAuditGpoModuleRoot ([string]$Spec.BackupRootRelative))
-    }
+    if (-not $DraftPath) { $DraftPath = Get-CcdcPackagedGpoBackupRoot -Folder DomainAudit }
+    $candidates = @($DraftPath, (Join-Path $DraftPath 'DomainAudit'), (Join-Path $DraftPath 'Backups'), (Join-Path $DraftPath 'Backups/DomainAudit'))
     $root = $null
     foreach ($c in $candidates) {
         if ((Test-Path -LiteralPath (Join-Path $c 'manifest.xml') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $c $Spec.IndexFileName) -PathType Leaf)) { $root = $c; break }
     }
     if (-not $root) {
-        if ($DraftPath) { throw "Advanced audit GPO backups (manifest.xml and $($Spec.IndexFileName)) were not found under '$DraftPath'. Pass the DomainAudit backup folder." }
-        throw "Bundled advanced audit GPO backups were not found at '$($candidates[0])'."
+        throw "Advanced audit GPO backups (manifest.xml and $($Spec.IndexFileName)) were not found under '$DraftPath'. Pass the DomainAudit backup folder."
     }
     try { $index = Get-Content -LiteralPath (Join-Path $root $Spec.IndexFileName) -Raw -ErrorAction Stop | ConvertFrom-Json }
     catch { throw "Advanced audit GPO backup index is not valid JSON: $($_.Exception.Message)" }
@@ -185,6 +171,16 @@ function Resolve-CcdcAuditGpoBackup {
         $result.Policies[[string]$policy.Key] = @{ Name = $name; BackupId = "{$id}"; Folder = $folder[0].FullName; AuditCsv = $auditCsv }
     }
     return $result
+}
+
+function Get-CcdcAuditStartupFile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][hashtable]$Source, [Parameter(Mandatory=$true)][string]$Name)
+
+    $startup = Join-Path $Source.Policies['DC'].Folder 'DomainSysvol/GPO/Machine/Scripts/Startup'
+    $path = Join-Path $startup $Name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Audit GPO startup payload is missing '$path'." }
+    return $path
 }
 
 function Set-CcdcAuditGpoWmiFilter {
@@ -351,18 +347,19 @@ function Get-CcdcDomainAuditEndpoints {
 function Initialize-CcdcDomainAuditRollback {
     # Captures every current endpoint before any legacy link removal or audit GPO import/link.
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$BackupPath)
+    param([Parameter(Mandatory = $true)][string]$BackupPath, [string]$DraftPath)
     $spec = Get-CcdcAuditGpoSpec
     $domain = Get-ADDomain -ErrorAction Stop
     $targets = @{ DC = [string]$domain.DomainControllersContainer; Server = [string]$domain.DistinguishedName }
     if (-not $targets.DC) { throw 'Could not determine the Domain Controllers OU.' }
-    $source = Resolve-CcdcAuditGpoBackup -Spec $spec
+    $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
+    $baselineScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditBaseline.ps1'
     $names = @{ DC = [string]$source.Policies['DC'].Name; Server = [string]$source.Policies['Server'].Name }
     $preState = Get-CcdcAuditGpoPreState -Names $names -Targets $targets
     $endpoints = New-Object System.Collections.ArrayList
     $captureFailures = New-Object System.Collections.ArrayList
     foreach ($endpoint in (Get-CcdcDomainAuditEndpoints)) {
-        try { $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $endpoint.ComputerName -Action Capture -Spec $spec }
+        try { $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $endpoint.ComputerName -Action Capture -Spec $spec -BaselineScript $baselineScript }
         catch { $r = @{ Computer = $endpoint.ComputerName; Status = 'Failed'; Valid = $false; Errors = @(); Error = $_.Exception.Message; Path = $null; CapturePoint = ''; PostGpo = $false; Host = ''; Role = '' } }
         $validIdentity = ([string]$r.Host -ieq [string]$endpoint.ComputerName -or [string]$r.Host -ieq ([string]$endpoint.ComputerName -split '\.')[0])
         $validRole = [string]$r.Role -eq [string]$endpoint.Role
@@ -415,13 +412,15 @@ function Test-CcdcAdvancedAuditGpoSource {
     param([string]$DraftPath, [hashtable]$DeploymentParameter = @{})
     $spec = Get-CcdcAuditGpoSpec
     $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
+    $deploymentScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditDeploymentParameters.ps1'
+    . $deploymentScript
     $expected = @{}
     foreach ($key in 'DC', 'Server') {
         $expected[$key] = Get-CcdcAuditGpoExpectedContent -Spec $spec -Key $key
         Assert-CcdcAuditGpoAuditCsv -Path $source.Policies[$key].AuditCsv -Expected $expected[$key].Audit -Label "Backup '$($source.Policies[$key].Name)'"
         $null = Resolve-AuditDeploymentParameters -Spec $spec -Supplied $DeploymentParameter -PolicyKey $key
     }
-    return @{ Spec = $spec; Source = $source; Expected = $expected }
+    return @{ Spec = $spec; Source = $source; Expected = $expected; DeploymentScript = $deploymentScript }
 }
 
 function Invoke-CcdcAdvancedAuditGpoLink {
@@ -431,6 +430,8 @@ function Invoke-CcdcAdvancedAuditGpoLink {
     foreach ($m in 'ActiveDirectory', 'GroupPolicy') { if (-not (Get-Module -Name $m)) { Import-Module $m -ErrorAction Stop } }
     $pre = Test-CcdcAdvancedAuditGpoSource -DraftPath $DraftPath -DeploymentParameter $DeploymentParameter
     $spec = $pre.Spec; $source = $pre.Source; $expected = $pre.Expected
+    . $pre.DeploymentScript
+    $specPath = Join-Path $script:CcdcAuditGpoModuleRoot 'Data/AuditGpoSpec.psd1'
 
     $domain = Get-ADDomain -ErrorAction Stop
     $targets = @{ DC = [string]$domain.DomainControllersContainer; Server = [string]$domain.DistinguishedName }
@@ -474,7 +475,7 @@ function Invoke-CcdcAdvancedAuditGpoLink {
         Add-CcdcGpoLink -Name $gpo.DisplayName -Target $targets[$key]
         Assert-CcdcAuditGpoAuthenticatedUsersRead -GpoName $gpo.DisplayName
         if ($DeploymentParameter.Count -gt 0) {
-            $applied = Set-AuditGpoDeploymentParameters -GpoName $gpo.DisplayName -PolicyKey $key @splat
+            $applied = Set-AuditGpoDeploymentParameters -GpoName $gpo.DisplayName -PolicyKey $key -SpecPath $specPath @splat
             foreach ($p in @($applied.Pending)) { $pending[[string]$p.Name] = $true }
         } else {
             $plan = Resolve-AuditDeploymentParameters -Spec $spec -Supplied @{} -PolicyKey $key

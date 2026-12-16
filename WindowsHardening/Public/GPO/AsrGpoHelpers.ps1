@@ -142,12 +142,12 @@ function Test-DomainAsrPrerequisite {
 # Internal. Resolves the bundled ASR backup root and validates both expected backups exist.
 function Get-CcdcAsrGpoBackupRoot {
     [CmdletBinding()]
-    param([string]$AsrBackupPath, [object]$Spec = $null)
+    param([string]$AsrBackupPath, [object]$Spec = $null, [string]$BackupRoot)
 
     if (-not $Spec) { $Spec = Get-CcdcAsrSpec }
-    $root = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path (Join-Path $script:DataPath 'GpoBackups') 'DomainAsr' }
+    $root = if ($AsrBackupPath) { $AsrBackupPath } else { Get-CcdcPackagedGpoBackupRoot -Folder DomainAsr -BackupRoot $BackupRoot }
     if (-not (Test-Path -LiteralPath $root -PathType Container)) {
-        throw "ASR GPO backup folder not found: '$root'. Expected the bundled WindowsHardening\Data\GpoBackups\DomainAsr or an explicit -AsrBackupPath."
+        throw "ASR GPO backup folder not found: '$root'. Pass an existing ASR backup folder to -AsrBackupPath."
     }
     $names = @($Spec.Gpos.Main.Name, $Spec.Gpos.ExchangeWebshell.Name)
     Assert-CcdcDraftBackups -BackupRoot $root -RequiredNames $names -PackageLabel "ASR GPO backups at '$root'"

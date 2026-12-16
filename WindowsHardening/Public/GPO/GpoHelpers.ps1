@@ -175,6 +175,21 @@ function Initialize-CcdcGpoDraftEnvironment {
     return $backupRoot
 }
 
+function Get-CcdcPackagedGpoBackupRoot {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][ValidateSet('DomainAsr', 'DomainAudit')][string]$Folder,
+        [string]$BackupRoot
+    )
+
+    if (-not $BackupRoot) { $BackupRoot = Initialize-CcdcGpoDraftEnvironment }
+    $path = Join-Path $BackupRoot $Folder
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+        throw "The GPO package at '$BackupRoot' is missing '$Folder'. Use an updated Core or full draft package."
+    }
+    return $path
+}
+
 function Initialize-CcdcAdditionalGpoDraftEnvironment {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$BackupRoot)
