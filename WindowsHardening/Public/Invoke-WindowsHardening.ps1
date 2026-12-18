@@ -45,6 +45,9 @@ function Invoke-WindowsHardening {
         Local only. Ports to allow. Alias: -f. On a domain controller use -FirewallPortRulesToAdd.
     .PARAMETER AdditionalPorts
         Local only. Extra ports to allow. Alias: -ap.
+    .PARAMETER ManagementPorts
+        Local only. Remote-access ports kept open in addition to TCP 22.
+        Defaults to RDP 3389 and WinRM 5985/5986. Pass an empty array to keep only SSH.
     .PARAMETER SkipVss
         Local only. Skip the pre-hardening VSS snapshot.
     .PARAMETER OptIn
@@ -127,6 +130,7 @@ function Invoke-WindowsHardening {
         [switch]$SkipFirewall,
         [Alias('f')][string[]]$FirewallPorts,
         [Alias('ap')][string[]]$AdditionalPorts,
+        [int[]]$ManagementPorts = @(3389, 5985, 5986),
         [switch]$SkipVss,
         [string[]]$OptIn,
         [string[]]$SkipSection,

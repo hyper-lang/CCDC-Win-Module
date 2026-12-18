@@ -310,17 +310,38 @@ function Import-CcdcGpo {
     Import-GPO -BackupId $backupId -Path $importBackupRoot -TargetName $TargetName `
         -CreateIfNeeded @serverParams -ErrorAction Stop | Out-Null
     if ($rpcRule) {
-        $gpoSession = Open-NetGPO -PolicyStore "$($domain.DNSRoot)\$TargetName" `
-            -DomainController $serverParams.Server -ErrorAction Stop
-        if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
-        if ($rpcRule.RemoteAddress.Count -gt 0) {
-            Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
-        } else {
-            # Remove the placeholder rule that Import-GPO restored from the backup.
-            Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
-            Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+        $supportsGpoSession = $true
+        foreach ($ruleCmdletName in 'Get-NetFirewallRule', 'Set-NetFirewallRule', 'Remove-NetFirewallRule') {
+            $ruleCmdlet = Get-Command -Name $ruleCmdletName -ErrorAction SilentlyContinue
+            if ($null -eq $ruleCmdlet -or
+                -not (@($ruleCmdlet)[0].Parameters.Keys -contains 'GPOSession')) {
+                $supportsGpoSession = $false
+                break
+            }
         }
-        Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
+        $policyStore = "$($domain.DNSRoot)\$TargetName"
+
+        if ($supportsGpoSession) {
+            $gpoSession = Open-NetGPO -PolicyStore $policyStore `
+                -DomainController $serverParams.Server -ErrorAction Stop
+            if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
+            if ($rpcRule.RemoteAddress.Count -gt 0) {
+                Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
+            } else {
+                # Remove the placeholder rule that Import-GPO restored from the backup.
+                Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
+                Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+            }
+            Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
+        } else {
+            if ($rpcRule.RemoteAddress.Count -gt 0) {
+                Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule
+            } else {
+                # Remove the placeholder rule that Import-GPO restored from the backup.
+                Remove-NetFirewallRule -PolicyStore $policyStore -Name $rpcRule.Name -ErrorAction Stop
+                Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+            }
+        }
     }
     return (Get-GPO -Name $TargetName @serverParams -ErrorAction Stop)
 }

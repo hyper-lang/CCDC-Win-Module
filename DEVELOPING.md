@@ -43,11 +43,11 @@ CCDC-Win-Module/
         ├── Users/       User & credential steps + Invoke-UserHardening (section orchestrator)
         ├── Network/     Firewall & remote access steps + Invoke-NetworkHardening
         ├── Services/    SMB, protocols, execution policy + Invoke-ServiceHardening
-        ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing
+        ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
         ├── Patching/    Install-EternalBluePatch
         ├── Messages/    Output and prompts: Write-Status, Write-Banner, Read-Choice, Log.ps1, ...
         ├── Helpers/     Shared plumbing, one function per file, file named after the function
-        └── Inject/      Reserved for competition inject tasks (empty)
+        └── Inject/      Install-Edge
 ```
 
 Where to put new code:
@@ -144,7 +144,7 @@ only listed functions are visible outside the module. That means:
   import either. Check with the script in [Testing](#testing).
 - A dispatcher can keep its helpers private: only `Install-AppControl` is in
   `FunctionsToExport`; `Install-WdacAppControl` and `Install-AppLockerAppControl`
-  live in `Dev/Install-AppControl.ps1` and are not exported. `Install-AppControl`
+  live in `Public/Services/Install-AppControl.ps1` and are not exported. `Install-AppControl`
   only detects which path applies and dispatches to one of them - never both in
   one run.
 

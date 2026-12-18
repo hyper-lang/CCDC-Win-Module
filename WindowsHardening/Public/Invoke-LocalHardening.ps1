@@ -13,6 +13,8 @@
 #   5. Shared steps (passwords, admin cleanup, VSS, CCDC users, Splunk) are called, never copied.
 #      Set-FirewallConfiguration gets -PreserveSsh and the one-shot firewall export as -BackupPath.
 #      Import-LocalPolicy gets the capture token; Test-LocalHardening is the verification step.
+#      The remote-access prompt (when it fires) runs after startup, before section selection,
+#      so its answer can feed both the selection and the firewall step.
 #   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement is not
 #   called either, so SSH, RDP and WinRM stay as they are (if it is ever added it must pass -SkipSSH).
 
@@ -23,7 +25,12 @@ function Invoke-LocalHardening {
     .DESCRIPTION
         Refuses domain controllers. Takes one pre-run backup (LGPO /b, firewall, auditpol, catalog keys)
         before any change, then runs the shared account steps, the firewall (SSH 22 plus RDP/WinRM
-        allowed), the LGPO bulk import and a read-only readback. There is no Restore of the whole run;
+        allowed), the LGPO bulk import and a read-only readback. When the run is interactive (a console is
+        available) and the operator has not already given -ManagementPorts, -AccessRestriction or -FirewallPorts,
+        it first asks which remote access the box needs (SSH, RDP, WinRM; Enter keeps all three) and applies
+        exactly that: only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the
+        channels not chosen. With -NoPrompt, or with no console to answer, it keeps today's defaults and
+        never waits on input. There is no Restore of the whole run;
         use Restore-LocalHardeningSection with the backup folder for a per-section revert.
         Machinery*Stub fixture sections are only used with -AllowFixtureSections.
     .PARAMETER BackupPath
@@ -56,9 +63,15 @@ function Invoke-LocalHardening {
         Policy channels to leave out: RegistryPolicy, SecurityTemplate, Firewall.
     .PARAMETER AccessRestriction
         Access channels (RDP, WinRM, SSH) whose restricting sections are applied. Never on by default and
-        -NoPrompt does not enable them.
+        -NoPrompt does not enable them. The interactive remote-access prompt adds the RDP/WinRM channels
+        it was not asked for.
     .PARAMETER SkipFirewall
         Leave the firewall unchanged. -SkipChannel Firewall and -SkipSection FirewallBaseline do the same.
+    .PARAMETER ManagementPorts
+        Remote-access ports kept open in addition to TCP 22 (passed to Set-FirewallConfiguration
+        with -PreserveSsh). Defaults to RDP 3389 and WinRM 5985/5986. Pass an empty array to keep
+        only SSH. When given, the interactive remote-access prompt is skipped; the prompt's answer
+        is exactly this parameter plus -AccessRestriction for the channels not chosen.
     .PARAMETER LgpoPath
         Operator-supplied LGPO.exe. Otherwise a usable local copy is used, or the official download after
         validation. LGPO is never bundled and offline hosts need this parameter.
@@ -85,6 +98,7 @@ function Invoke-LocalHardening {
         [switch]$SkipFirewall,
         [string[]]$FirewallPorts,
         [string[]]$AdditionalPorts,
+        [int[]]$ManagementPorts = @(3389, 5985, 5986),
         [switch]$NoPrompt,
         [string]$SaltPhrase,
         [string]$SplunkIP,
@@ -151,6 +165,56 @@ function Invoke-LocalHardening {
     if ($bundleArtifact) {
         $lvl = if ($bundleArtifact.Source -eq 'Local') { 'Warning' } else { 'Info' }
         Write-Status -Level $lvl -LogOnly "Policy bundle source: $($bundleArtifact.Source) $($bundleArtifact.Origin); SHA-256 $($bundleArtifact.Sha256); age $($bundleArtifact.AgeDays) day(s)$(if ($bundleArtifact.Source -eq 'Local') { '; internet pull failed, local repo copy used' })" -State $State
+    }
+
+    # ---- remote-access prompt: runs before selection and the firewall so its answer feeds both ----
+    # The choice is expressed with parameters that already exist: -ManagementPorts for the firewall
+    # allows and -AccessRestriction for the RdpAccess / WinRmAccess close-down sections. Polarity is
+    # deliberate: those sections DENY RDP / turn WinRM auto-config off, so a channel NOT chosen is
+    # restricted, and a chosen one is simply left alone (never denied). -OptIn cannot select them:
+    # Select-LocalSection rejects access channels passed as -OptIn.
+    # The prompt fires only with a real console to answer it. Under -NoPrompt, or when input is not
+    # an interactive console (remote SSH, WinRM, scheduled task), the run keeps today's defaults and
+    # never waits: Read-Host would block forever there (a December 2026 lab run stalled at the
+    # Splunk prompt with no console to answer it). An explicit -ManagementPorts, -AccessRestriction
+    # or -FirewallPorts also skips the prompt: the operator already expressed the choice by
+    # parameter (the Splunk precedent).
+    $promptSetManagementPorts = $false
+    if (-not $NoPrompt -and -not $PSBoundParameters.ContainsKey('ManagementPorts') -and -not $PSBoundParameters.ContainsKey('AccessRestriction') -and -not $PSBoundParameters.ContainsKey('FirewallPorts')) {
+        if (Test-ConsoleInteractive) {
+            try {
+                $remoteAccess = @((Read-RemoteAccessChoice -State $State))
+                $newPorts = @()
+                if ($remoteAccess -contains 'RDP') { $newPorts += 3389 }
+                if ($remoteAccess -contains 'WinRM') { $newPorts += 5985, 5986 }
+                # Only record a change when the answer differs from today's default set; choosing
+                # all three leaves the firewall call exactly as before.
+                if (@(Compare-Object $newPorts @(3389, 5985, 5986)).Count -gt 0) {
+                    $ManagementPorts = $newPorts
+                    $promptSetManagementPorts = $true
+                }
+                $restrict = @()
+                if ($remoteAccess -notcontains 'RDP') { $restrict += 'RDP' }
+                if ($remoteAccess -notcontains 'WinRM') { $restrict += 'WinRM' }
+                foreach ($gate in $restrict) {
+                    $sectionId = if ($gate -eq 'RDP') { 'RdpAccess' } else { 'WinRmAccess' }
+                    if ($SkipSection -contains $sectionId) {
+                        Write-Status -Level Warning "Remote-access choice closes $gate, but $sectionId is in -SkipSection, so the policy close-down will not apply (the firewall port still closes)." -State $State
+                    } elseif ($SkipChannel -contains 'RegistryPolicy') {
+                        Write-Status -Level Warning "Remote-access choice closes $gate, but the RegistryPolicy channel is skipped, so the policy close-down will not apply (the firewall port still closes)." -State $State
+                    }
+                }
+                $AccessRestriction = $restrict
+                $keptPorts = @(@(22) + @($ManagementPorts) | Sort-Object -Unique)
+                $chosenText = if ($remoteAccess.Count -gt 0) { $remoteAccess -join ', ' } else { 'none (SSH only)' }
+                $restrictedText = if ($restrict.Count -gt 0) { $restrict -join ', ' } else { 'none' }
+                Write-Status "Remote access chosen: $chosenText; firewall keeps TCP $($keptPorts -join ', '); close-down applies for: $restrictedText" -State $State
+            } catch {
+                Write-Status -Level Warning "Remote-access prompt failed ($($_.Exception.Message)); keeping today's defaults (SSH, RDP, WinRM open)." -State $State
+            }
+        } else {
+            Write-Status -Level Skip 'Remote-access prompt skipped (no interactive console); keeping SSH, RDP, WinRM open.' -State $State
+        }
     }
 
     # ---- read-only resolution: selection, preflight, LGPO ----
@@ -245,8 +309,21 @@ function Invoke-LocalHardening {
     if ($firewallSkipped) {
         Write-Status -Level Skip 'Firewall configuration skipped (-SkipFirewall, -SkipChannel Firewall or -SkipSection FirewallBaseline)' -State $State
     } else {
-        Set-FirewallConfiguration -NonInteractive -Prompt:(-not $NoPrompt) -FirewallPorts $ports -AdditionalPorts $extraPorts `
-            -PreserveSsh -BackupPath (Join-Path $capture.Path 'firewall.wfw') -State $State -StepLabel 'Local 4/9'
+        # -ManagementPorts is passed only when the operator set it (explicitly, or through the
+        # prompt): otherwise the call stays exactly as before and Set-FirewallConfiguration keeps
+        # its own default (3389, 5985, 5986).
+        $firewallArgs = @{
+            NonInteractive  = $true
+            Prompt          = (-not $NoPrompt)
+            FirewallPorts   = $ports
+            AdditionalPorts = $extraPorts
+            PreserveSsh     = $true
+            BackupPath      = (Join-Path $capture.Path 'firewall.wfw')
+            State           = $State
+            StepLabel       = 'Local 4/9'
+        }
+        if ($PSBoundParameters.ContainsKey('ManagementPorts') -or $promptSetManagementPorts) { $firewallArgs.ManagementPorts = $ManagementPorts }
+        Set-FirewallConfiguration @firewallArgs
     }
 
     # ---- bulk policy import ----

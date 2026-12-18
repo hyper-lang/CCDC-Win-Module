@@ -72,10 +72,17 @@
         'Mitigate-EternalBlue'
         'Enable-Defender'
         'Set-RestrictedExecutionPolicy'
+        'Install-AppControl'
 
         # -- Public/TH-IR/ ----------------------------------------------------
         'Install-Splunk'
         'Enable-AdvancedAuditing'
+        'Install-SysInternals'
+        'Install-Fibratus'
+        'Install-NXLog'
+
+        # -- Public/Inject/ ---------------------------------------------------
+        'Install-Edge'
 
         # -- Public/Patching/ ------------------------------------------------
         'Install-EternalBluePatch'
@@ -109,12 +116,7 @@
         'Test-HostAddress'
 
         # -- Dev/ - experimental ---------------------------------------------
-        'Install-NXLog'
-        'Install-Fibratus'
-        'Install-Edge'
-        'Install-SysInternals'
         'Install-HardeningKitty'
-        'Install-AppControl'
     )
 
     AliasesToExport = @()

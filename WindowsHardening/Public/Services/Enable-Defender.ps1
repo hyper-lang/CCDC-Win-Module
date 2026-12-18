@@ -177,8 +177,20 @@ function Enable-Defender {
             if ($ok) { Write-Status -Level Success "$($check.Name): enabled/configured ($actual)" }
             else {
                 $cause = if($causes.ContainsKey($check.CauseKey)){$causes[$check.CauseKey]}else{'preference did not take effect'}
-                Write-Status -Level Error "$($check.Name): FAILED; expected '$($check.Want)', got '$actual' ($cause)"
-                $required.Add([pscustomobject]@{Name=$check.Name;Ok=$false;Expected=$check.Want;Actual=$actual;Cause=$cause})
+                # Tolerance: when Group Policy pins a mode setting to Enabled (1),
+                # Set-MpPreference cannot change it to AuditMode (2) and the check would
+                # fail the whole Enable-Defender step. Enabled is a stricter posture
+                # than AuditMode, so tolerate the policy-managed value instead of failing.
+                # Any other value (e.g. Disabled/0) or a non-policy-managed cause
+                # still fails below. Covers PUA protection, Controlled folder access,
+                # and Network protection, which GPO can pin to Enabled.
+                $strictPolicyManaged = @('PUAProtection','EnableControlledFolderAccess','EnableNetworkProtection')
+                if ($check.CauseKey -in $strictPolicyManaged -and $cause -eq 'policy-managed setting' -and $actual -eq 1 -and $check.Want -eq 2) {
+                    Write-Status -Level Warning "$($check.Name): policy-managed (Enabled); requested '$($check.Want)' (AuditMode) cannot be applied by Set-MpPreference, tolerated because Enabled is stricter than AuditMode"
+                } else {
+                    Write-Status -Level Error "$($check.Name): FAILED; expected '$($check.Want)', got '$actual' ($cause)"
+                    $required.Add([pscustomobject]@{Name=$check.Name;Ok=$false;Expected=$check.Want;Actual=$actual;Cause=$cause})
+                }
             }
         }
         if (-not $skip.ContainsKey('ASR')) {
@@ -188,7 +200,31 @@ function Enable-Defender {
                 $wantedAction = if($Mode -eq 'Audit'){2}else{1}
                 if ($index -lt 0 -or [int]$prefs.AttackSurfaceReductionRules_Actions[$index] -ne $wantedAction) { $failedRules += $asrIds[$i] }
             }
-            if ($failedRules.Count) { $cause = if($causes.ContainsKey('AttackSurfaceReductionRules_Ids')){'policy-managed setting'}else{'preference did not take effect'}; Write-Status -Level Error "ASR rules: FAILED ($($failedRules -join ', ')); $cause"; $required.Add([pscustomobject]@{Name='ASR rules';Ok=$false;Expected=$Mode;Actual=($failedRules -join ', ');Cause=$cause}) }
+            if ($failedRules.Count) {
+                # ASR tolerance: when Group Policy pins ASR rules to Block (1),
+                # Set-MpPreference cannot change them to Audit (2). Block is stricter
+                # than Audit, so tolerate policy-managed rules that read back Block
+                # when Audit was requested. A rule is policy-managed if its GUID is a
+                # value under the ASR policy key. Any other outcome (Disabled/0,
+                # missing rule, or a non-policy-managed rule) still fails below.
+                $asrPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR\Rules'
+                $asrPolicyManaged = @{}
+                if (Test-Path $asrPolicyKey) {
+                    try {
+                        $asrKey = Get-Item $asrPolicyKey -ErrorAction SilentlyContinue
+                        if ($asrKey) { foreach ($gid in $asrIds) { if ($null -ne $asrKey.GetValue($gid, $null)) { $asrPolicyManaged[$gid] = $true } } }
+                    } catch { }
+                }
+                $toleratedRules = @(); $realFailedRules = @()
+                foreach ($gid in $failedRules) {
+                    $idx = [array]::IndexOf([string[]]$prefs.AttackSurfaceReductionRules_Ids, $gid)
+                    $actualAction = if ($idx -ge 0) { [int]$prefs.AttackSurfaceReductionRules_Actions[$idx] } else { $null }
+                    $wantedAction = if ($Mode -eq 'Audit') { 2 } else { 1 }
+                    if ($asrPolicyManaged.ContainsKey($gid) -and $actualAction -eq 1 -and $wantedAction -eq 2) { $toleratedRules += $gid } else { $realFailedRules += $gid }
+                }
+                if ($toleratedRules.Count) { Write-Status -Level Warning "ASR rules: policy-managed (Block); requested 'Audit' cannot be applied by Set-MpPreference for $($toleratedRules.Count) rule(s), tolerated because Block is stricter than Audit" }
+                if ($realFailedRules.Count) { $cause = if($causes.ContainsKey('AttackSurfaceReductionRules_Ids')){'policy-managed setting'}else{'preference did not take effect'}; Write-Status -Level Error "ASR rules: FAILED ($($realFailedRules -join ', ')); $cause"; $required.Add([pscustomobject]@{Name='ASR rules';Ok=$false;Expected=$Mode;Actual=($realFailedRules -join ', ');Cause=$cause}) }
+            }
             else { Write-Status -Level Success "ASR rules: $Mode mode for all $($asrIds.Count) Microsoft-documented rules" }
         }
         if ($required.Count) { throw ('Defender requirements not met: ' + (($required | ForEach-Object { "$($_.Name): $($_.Cause) (expected $($_.Expected), got $($_.Actual))" }) -join '; ')) }

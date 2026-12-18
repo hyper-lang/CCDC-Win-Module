@@ -90,8 +90,8 @@ WindowsHardening/
 │   ├── Network/     Invoke-NetworkHardening, Set-FirewallConfiguration, Add-FirewallPort,
 │   │                Get-FirewallPortOptions, Remove-RemoteManagement
 │   ├── Services/    Invoke-ServiceHardening, Mitigate-EternalBlue, Disable-UnusedNetworkProtocols,
-│   │                Enable-Defender, Set-RestrictedExecutionPolicy
-│   ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing
+│   │                Enable-Defender, Set-RestrictedExecutionPolicy, Install-AppControl
+│   ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
 │   ├── Patching/    Install-EternalBluePatch
 │   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
 │   │                Read-Choice, Read-YesNo, Read-HostAddress, Read-SecretInput
@@ -101,7 +101,7 @@ WindowsHardening/
 │   │                Get-OperatingSystemInfo, Invoke-HardeningOperation, ConvertTo-PortList,
 │   │                Set-RegistryValue, Get-FileFromUrl, Show-Users, New-Password,
 │   │                ConvertTo-WordIndex
-│   └── Inject/      Reserved for inject-specific functions (empty for now)
+│   └── Inject/      Install-Edge
 ├── Data/            ports.json, patchURLs.json, wordlist.txt
 └── Dev/             Development-only functions and installers
 ```
@@ -323,9 +323,13 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
 - **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection` adds
   opt-in sections (`DefenderBaseline` is default-on and requires review when using third-party antivirus); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
   work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
-  `-AccessRestriction RDP|WinRM|SSH` does.
+  `-AccessRestriction RDP|WinRM|SSH` (or the interactive remote-access prompt, for RDP/WinRM) does.
 - **SSH and management ports.** SSH TCP 22 is allowed and verified before the firewall is restricted, and 3389, 5985 and 5986 allows are
   kept. The firewall step is refused before any change if a GPO-delivered rule blocks TCP 22 or a GPO disables local firewall rule merging.
+  When run interactively (a console is available), `Invoke-LocalHardening` asks which remote access the box needs (SSH, RDP, WinRM; Enter keeps
+  all three): only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the channels not chosen. `-ManagementPorts` drives
+  the same choice by parameter (an empty array keeps SSH only), and giving it — or `-AccessRestriction` or `-FirewallPorts` — skips the prompt.
+  With `-NoPrompt`, or with no console to answer (remote SSH, WinRM, scheduled task), the run keeps all three open and never waits on input.
 - **Applicability and LGPO.** Entries are filtered by OS support (Windows 10/11, Server 2016-2025). `LGPO.exe` is never bundled: pass
   `-LgpoPath`, or a usable local copy or the validated official download is used; an offline host without a copy fails loudly.
   Domain members: the domain GPO wins over local policy.
@@ -650,6 +654,7 @@ Commonly used parameters and their short aliases:
 | `-SkipFirewall` | — | `Invoke-WindowsHardening` |
 | `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Set-FirewallConfiguration` |
 | `-AdditionalPorts` | `-ap` | `Invoke-WindowsHardening` |
+| `-ManagementPorts` | - | `Invoke-WindowsHardening`, `Invoke-LocalHardening` |
 | `-SaltPhrase` | `-s` | `Invoke-WindowsHardening`, `Invoke-HardeningMenu`, `Invoke-UserHardening` |
 | `-LogPath` | — | `Invoke-WindowsHardening` (default `C:\Windows\Logs\Hardening`) |
 | `-PreserveManagementPort` | — | `Invoke-WindowsHardening`, `Invoke-HardeningMenu`, `Set-FirewallConfiguration` |
@@ -668,6 +673,7 @@ The tables include user-facing parameters; internal plumbing parameters are omit
 | `-SkipFirewall` | switch | `$false` | Leave existing firewall configuration/rules unchanged; skips firewall configuration, ZeroLogon firewall changes, and firewall-rule removals during cleanup. Other hardening and service choices still run; ignores `-FirewallPorts` and `-AdditionalPorts` |
 | `-FirewallPorts` / `-f` | string[] | AD ports on a DC, none otherwise | Ports to allow; supports comma-separated (`"80, 443"`) |
 | `-AdditionalPorts` / `-ap` | string[] | — | Extra ports allowed on top of `-FirewallPorts` or the defaults |
+| `-ManagementPorts` | int[] | `3389,5985,5986` | Local remote-management ports to keep open; an empty array keeps SSH only |
 | `-NoPrompt` | switch | `$false` | Don't ask whether WinRM or RDP is needed (both are disabled unless their keep switch is given) or for extra firewall ports |
 | `-SaltPhrase` / `-s` | string | — | Salt phrase for Zulu passwords (else Zulu prompts) |
 | `-LogPath` | string | `C:\Windows\Logs\Hardening` | Log output directory |

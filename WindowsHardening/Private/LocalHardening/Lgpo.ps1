@@ -350,8 +350,11 @@ function Install-LGPO {
         }
         throw "Could not acquire LGPO.exe from Microsoft's Security Compliance Toolkit: $failure"
     } finally {
-        Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $extractPath -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue
+        # Only remove what exists. After a successful acquisition $publishPath
+        # was moved to the cache, so it is already absent here; a missing path
+        # still records an error even with SilentlyContinue.
+        if (Test-Path -LiteralPath $archivePath) { Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $extractPath) { Remove-Item -LiteralPath $extractPath -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     }
 }
