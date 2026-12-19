@@ -15,12 +15,7 @@ function Undo-DomainAsrGpo {
             to it is removed from the domain root and all OUs, then the GPO is deleted.
           - If it is absent from the backup and absent from the domain, nothing is done.
 
-        Site links (Backup-DomainGpos does not record them) are restored from AsrSiteLinks.json by
-        rewriting the site's gPLink: ASR links added by the run are removed, ASR links that existed
-        are restored (enabled/enforced, order), and unrelated links keep their relative order. The
-        evidence (domain/forest, GPO GUIDs vs backup metadata, parseable gPLink) is validated before
-        any change. A legacy backup without AsrSiteLinks.json is accepted only when no ASR GPO is
-        linked to any site now; otherwise rollback is refused.
+        Site links are not touched: this rollback only restores domain-root and OU links.
 
         After undo, domain members drop the ASR policy values at the next group policy
         refresh (gpupdate /force or the normal interval); registry policy values under
@@ -30,8 +25,7 @@ function Undo-DomainAsrGpo {
         The DomainGPOBackup_yyyyMMdd_HHmmss folder created by Backup-DomainGpos. Take it
         from the 'Pre-hardening domain GPO backup: <path>' status line that
         Invoke-DomainHardening prints (and logs) near the start of the GPO phase.
-        The folder must contain DomainGpoLinks.json. Site links come from AsrSiteLinks.json
-        (written by Invoke-DomainHardening right after the backup).
+        The folder must contain DomainGpoLinks.json.
     .PARAMETER State
         Hardening state (optional; resolved automatically).
     .EXAMPLE
@@ -202,138 +196,6 @@ function Undo-DomainAsrGpo {
 
 
 
-    # --- Site links ---
-    # Sites are linked through the gPLink attribute on CN=Sites,<configNC>; Get-GPInheritance cannot
-    # target them and Backup-DomainGpos does not record them. Link-DomainAsrGpo's evidence lives in
-    # AsrSiteLinks.json (written by Backup-CcdcAsrSiteLinks next to the pre-hardening backup).
-    # Everything is validated here, before the first mutation. Raw gPLink: the LAST segment is
-    # GPMC link order 1 (lab-verified), see ConvertFrom-CcdcGpLink.
-    $guidRx = '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
-    try { $siteSnap = Get-CcdcAsrSiteSnapshot } catch {
-        throw "Could not inspect site links: $($_.Exception.Message). No rollback changes were made."
-    }
-    $liveSiteEntries = @{}
-    foreach ($ls in $siteSnap.Sites) {
-        try { $liveSiteEntries[[string]$ls.Site] = @(ConvertFrom-CcdcGpLink -Raw $ls.RawGpLink -Context "Site '$($ls.Site)'") } catch {
-            throw "Could not parse live site links: $($_.Exception.Message). No rollback changes were made."
-        }
-    }
-    $asrIds = @{}
-    foreach ($name in $names) {
-        $key = $name.ToLowerInvariant()
-        if ($backupsByName.ContainsKey($key)) { $asrIds[([string]$backupsByName[$key].GpoId).ToUpperInvariant()] = $name }
-        if ($gpoByName[$name]) { $asrIds[([string]$gpoByName[$name].Id).Trim('{}').ToUpperInvariant()] = $name }
-    }
-    $siteEvidencePath = Join-Path $BackupPath 'AsrSiteLinks.json'
-    $retainedBySite = @{}
-    if (Test-Path -LiteralPath $siteEvidencePath -PathType Leaf) {
-        try { $siteEv = Get-Content -LiteralPath $siteEvidencePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch {
-            throw "Could not read '$siteEvidencePath': $($_.Exception.Message). No rollback changes were made."
-        }
-        $evProps = if ($siteEv) { @($siteEv.PSObject.Properties.Name) } else { @() }
-        foreach ($req in 'SchemaVersion','Domain','DomainDn','Forest','SitesDn','Gpos','Sites') {
-            if ($evProps -notcontains $req) { throw "Site-link evidence '$siteEvidencePath' is missing '$req'. No rollback changes were made." }
-        }
-        if ([string]$siteEv.SchemaVersion -ne '1') { throw "Site-link evidence has unsupported SchemaVersion '$($siteEv.SchemaVersion)'. No rollback changes were made." }
-        if ([string]$siteEv.Domain -ine [string]$domain.DNSRoot -or [string]$siteEv.DomainDn -ine $domainDn) {
-            throw "Site-link evidence belongs to domain '$($siteEv.Domain)', not '$($domain.DNSRoot)'. No rollback changes were made."
-        }
-        if ([string]$siteEv.Forest -ine [string]$domain.Forest) {
-            throw "Site-link evidence belongs to forest '$($siteEv.Forest)', not '$($domain.Forest)'. No rollback changes were made."
-        }
-        if ([string]$siteEv.SitesDn -ine [string]$siteSnap.SitesDn) {
-            throw "Site-link evidence sites container '$($siteEv.SitesDn)' does not match '$($siteSnap.SitesDn)'. No rollback changes were made."
-        }
-        $evGpos = @($siteEv.Gpos)
-        $evAsr = @{}
-        foreach ($name in $names) {
-            $rows = @($evGpos | Where-Object { [string]$_.Name -ieq $name })
-            if ($rows.Count -ne 1) { throw "Site-link evidence must describe '$name' exactly once. No rollback changes were made." }
-            $row = $rows[0]
-            $backedUp = $backupsByName.ContainsKey($name.ToLowerInvariant())
-            if ($row.Existed -isnot [bool] -or [bool]$row.Existed -ne $backedUp) {
-                throw "Site-link evidence disagrees with the backup about whether '$name' existed. No rollback changes were made."
-            }
-            if ($backedUp) {
-                $evId = ([string]$row.GpoId).Trim('{}')
-                if ($evId -notmatch $guidRx -or $evId -ine [string]$backupsByName[$name.ToLowerInvariant()].GpoId) {
-                    throw "Site-link evidence GpoId '$($row.GpoId)' for '$name' does not match backup GPOGuid '$($backupsByName[$name.ToLowerInvariant()].GpoId)'. No rollback changes were made."
-                }
-                $evAsr[$evId.ToUpperInvariant()] = $name
-            } elseif ($null -ne $row.GpoId -and [string]$row.GpoId -ne '') {
-                throw "Site-link evidence gives a GpoId for '$name', which the backup says did not exist. No rollback changes were made."
-            }
-        }
-        $seenSites = @{}
-        foreach ($evSite in @($siteEv.Sites)) {
-            $siteDn = [string]$evSite.Site
-            if ([string]::IsNullOrWhiteSpace($siteDn) -or -not $siteDn.EndsWith(',' + [string]$siteSnap.SitesDn, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "Site-link evidence has a site '$siteDn' outside '$($siteSnap.SitesDn)'. No rollback changes were made."
-            }
-            if ($seenSites.ContainsKey($siteDn.ToLowerInvariant())) { throw "Site-link evidence lists site '$siteDn' twice. No rollback changes were made." }
-            $seenSites[$siteDn.ToLowerInvariant()] = $true
-            try { $parsed = @(ConvertFrom-CcdcGpLink -Raw ([string]$evSite.RawGpLink) -Context "Evidence for site '$siteDn'") } catch {
-                throw "Site-link evidence is not usable: $($_.Exception.Message). No rollback changes were made."
-            }
-            $recorded = @($evSite.Links | Where-Object { $_ })
-            if ($recorded.Count -ne $parsed.Count) { throw "Site-link evidence for '$siteDn' is inconsistent with its raw gPLink. No rollback changes were made." }
-            $keep = @()
-            for ($i = 0; $i -lt $parsed.Count; $i++) {
-                $pe = $parsed[$i]; $re = $recorded[$i]
-                $isAsr = $evAsr.ContainsKey($pe.GpoId)
-                if ([string]$re.GpoId -ine $pe.GpoId -or [int]$re.Options -ne $pe.Options -or [int]$re.Order -ne $pe.Order -or
-                    [bool]$re.IsAsr -ne $isAsr -or ($isAsr -and [string]$re.AsrName -ine $evAsr[$pe.GpoId])) {
-                    throw "Site-link evidence for '$siteDn' is inconsistent with its raw gPLink. No rollback changes were made."
-                }
-                if ($isAsr) {
-                    if ($pe.GpoDn -notmatch ('^(?i)CN=\{' + [regex]::Escape($pe.GpoId) + '\},CN=Policies,CN=System,' + [regex]::Escape($domainDn) + '$')) {
-                        throw "Site-link evidence for '$siteDn' has an ASR link whose GPO DN '$($pe.GpoDn)' is not in this domain. No rollback changes were made."
-                    }
-                    $keep += $pe
-                }
-            }
-            if ($keep.Count -gt 0) {
-                if (-not $liveSiteEntries.ContainsKey($siteDn)) {
-                    throw "Site '$siteDn' held an ASR link when captured but no longer exists. No rollback changes were made."
-                }
-                $retainedBySite[$siteDn] = @($keep | Sort-Object { [int]$_.Order })
-            }
-        }
-        foreach ($k in $evAsr.Keys) { $asrIds[$k] = $evAsr[$k] }
-    } else {
-        # Legacy backup: no site evidence. Absence of evidence is never "no prior links".
-        # Proceed only when it is unambiguous: no ASR GPO is linked to any site right now.
-        $liveAsrSites = @()
-        foreach ($sk in $liveSiteEntries.Keys) {
-            if (@($liveSiteEntries[$sk] | Where-Object { $asrIds.ContainsKey($_.GpoId) }).Count -gt 0) { $liveAsrSites += $sk }
-        }
-        if ($liveAsrSites.Count -gt 0) {
-            throw "'$BackupPath' has no AsrSiteLinks.json (legacy backup) and ASR GPOs are linked to site(s) $($liveAsrSites -join '; '). Prior site links cannot be determined, so rollback is refused. No rollback changes were made."
-        }
-        Write-Status -Level Warning -Tag ASR "'$BackupPath' has no AsrSiteLinks.json (legacy backup); no ASR site links exist now, so no site restoration is needed." -State $State
-    }
-
-    # Desired raw gPLink per site: live non-ASR links keep their relative order and raw text; retained
-    # ASR links are inserted at their recorded GPMC order. Raw text lists the highest order number first.
-    $sitePlans = @()
-    foreach ($ls in $siteSnap.Sites) {
-        $entries = @($liveSiteEntries[[string]$ls.Site])
-        $final = New-Object System.Collections.ArrayList
-        foreach ($e in @($entries | Sort-Object { [int]$_.Order })) {
-            if (-not $asrIds.ContainsKey($e.GpoId)) { [void]$final.Add([string]$e.Segment) }
-        }
-        if ($retainedBySite.ContainsKey([string]$ls.Site)) {
-            foreach ($r in $retainedBySite[[string]$ls.Site]) {
-                $idx = [Math]::Min([Math]::Max([int]$r.Order, 1), $final.Count + 1)
-                $final.Insert($idx - 1, ('[LDAP://' + $r.GpoDn + ';' + $r.Options + ']'))
-            }
-        }
-        $raw = New-Object System.Collections.ArrayList
-        for ($i = $final.Count - 1; $i -ge 0; $i--) { [void]$raw.Add($final[$i]) }
-        $desired = ($raw.ToArray()) -join ''
-        $sitePlans += [pscustomobject]@{ Site = [string]$ls.Site; Desired = $desired; Current = ([string]$ls.RawGpLink).Trim(); Changed = ($desired -cne ([string]$ls.RawGpLink).Trim()) }
-    }
-
     $yn = { param($v) if ($v -is [bool]) { if ($v) { 'Yes' } else { 'No' } } elseif ("$v" -match '^(?i:yes|true)$') { 'Yes' } else { 'No' } }
     $readLinks = { param($t) @(@((Get-GPInheritance -Target $t -ErrorAction Stop).GpoLinks) | Where-Object { $_ }) }
 
@@ -358,15 +220,6 @@ function Undo-DomainAsrGpo {
             # backup ID; it targets the backed-up GPO's GUID, which preflight proved equals the live GPO.
             Restore-GPO -BackupId $p.BackupId -Path $BackupPath -ErrorAction Stop | Out-Null
             Write-Status -Level Success -Tag ASR "Restored '$name' from backup $($p.BackupId)" -State $State
-        }
-    }
-
-    # Phase 1b: restore site links (before any new GPO is removed so no dangling site link is left).
-    foreach ($sp in @($sitePlans | Where-Object { $_.Changed })) {
-        if ($PSCmdlet.ShouldProcess($sp.Site, 'Restore the ASR site links (remove ASR links added by the run, restore earlier ones, keep unrelated links)')) {
-            if ($sp.Desired -eq '') { Set-ADObject -Identity $sp.Site -Clear gPLink -ErrorAction Stop }
-            else { Set-ADObject -Identity $sp.Site -Replace @{ gPLink = $sp.Desired } -ErrorAction Stop }
-            Write-Status -Level Success -Tag ASR "Restored site links on $($sp.Site)" -State $State
         }
     }
 
@@ -473,16 +326,6 @@ function Undo-DomainAsrGpo {
                 if (-not $got) { [void]$problems.Add("$t is missing link '$($e.Name)'"); continue }
                 if ([int]$got.Order -ne [int]$e.Link.Order -or (& $yn $got.Enabled) -ne $wantEn -or (& $yn $got.Enforced) -ne $wantEf) {
                     [void]$problems.Add("$t link '$($e.Name)' is order=$($got.Order) enabled=$(& $yn $got.Enabled) enforced=$(& $yn $got.Enforced); expected order=$($e.Link.Order) enabled=$wantEn enforced=$wantEf")
-                }
-            }
-        }
-        try { $afterSites = Get-CcdcAsrSiteSnapshot } catch { [void]$problems.Add("site read-back failed: $($_.Exception.Message)"); $afterSites = $null }
-        if ($afterSites) {
-            foreach ($sp in $sitePlans) {
-                $a = @($afterSites.Sites | Where-Object { [string]$_.Site -eq $sp.Site }) | Select-Object -First 1
-                if (-not $a) { [void]$problems.Add("site $($sp.Site) is missing after rollback"); continue }
-                if (([string]$a.RawGpLink).Trim() -cne $sp.Desired) {
-                    [void]$problems.Add("site $($sp.Site) gPLink is '$(([string]$a.RawGpLink).Trim())'; expected '$($sp.Desired)'")
                 }
             }
         }

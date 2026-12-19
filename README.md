@@ -148,7 +148,7 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 8/15`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. If pre-hardening site-link capture fails, ASR is explicitly warned and skipped because site-link rollback evidence would be missing; the other GPO work continues. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 8/15`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 Pass only narrow file or application-folder paths using `-AsrExclusionPath`. This configures the GPO's global ASR-only exclusions, not Microsoft Defender Antivirus file and folder exclusions. The configured paths apply globally across all ASR rules; folder paths cover descendants recursively, and a path without a trailing separator may be a folder on a target. Rule tables describe support for each exclusion type; per-rule honoring of ASR-only exclusions was not separately tested. Re-importing the ASR GPO resets rule modes and removes old exclusions, so repeat any exclusions on each hardening run.
 
@@ -156,7 +156,7 @@ Prerequisite inspection runs only on the DC executing the command. On each membe
 
 ```powershell
 Invoke-DomainHardening -SkipSplunk -AsrExclusionPath 'C:\Program Files\Vendor\Agent\agent.exe'
-Get-DomainAsrAuditEvent -ComputerName DC01,SRV01 -Since (Get-Date).AddDays(-7) -Summary
+Get-DomainAsrAuditEvent -Since (Get-Date).AddDays(-7) -Summary
 $backupPath = Read-Host 'Paste the exact Pre-hardening domain GPO backup path from the run log'
 Undo-DomainAsrGpo -BackupPath $backupPath -WhatIf
 Undo-DomainAsrGpo -BackupPath $backupPath
@@ -175,7 +175,7 @@ To reverse the promotion, set the rule back to Audit:
 Set-DomainAsrRuleMode -Rule 'd1e49aac-8f56-4280-b9ba-993a6d77406c' -Mode Audit
 ```
 
-Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain, OU, and captured site links; newly created ASR GPOs are unlinked and removed. `AsrSiteLinks.json` records site state. Older backups without it can be used only when no ASR policy is currently linked to a site. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection.
+Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain and OU links; newly created ASR GPOs are unlinked and removed. Site links are not captured or restored. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection.
 
 Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
 

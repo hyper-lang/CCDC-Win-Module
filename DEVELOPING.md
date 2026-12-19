@@ -738,7 +738,7 @@ The four exported ASR commands and supported public parameters are:
 | `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel`, `-ExclusionPath` |
 | `Undo-DomainAsrGpo` | `-BackupPath`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
-| `Get-DomainAsrAuditEvent` | `-ComputerName`, `-Since`, `-Summary`, `-State` |
+| `Get-DomainAsrAuditEvent` | `-Since`, `-Summary`, `-State` |
 
 Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies both ASR backups under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
 

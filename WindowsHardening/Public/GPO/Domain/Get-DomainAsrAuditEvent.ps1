@@ -1,19 +1,18 @@
 function Get-DomainAsrAuditEvent {
     <#
     .SYNOPSIS
-        Reads ASR audit/block events (1121, 1122) from the Defender Operational log of one or more hosts.
+        Reads ASR audit/block events (1121, 1122) from the Defender Operational log of the local computer.
     .DESCRIPTION
         Reads 'Microsoft-Windows-Windows Defender/Operational' event 1121 (blocked) and 1122
-        (audited, would have blocked) with Get-WinEvent -FilterHashtable, remotely via -ComputerName.
+        (audited, would have blocked) with Get-WinEvent -FilterHashtable. It reads only the local computer and never connects to another one;
+        to review other hosts, run it on each host.
         Rule ID, path, process name and user are parsed from the event XML; the rule GUID is mapped
-        to the spec Name and Category with Get-CcdcAsrSpec. A host that cannot be read produces a
-        warning (not swallowed) and the remaining hosts are still processed.
+        to the spec Name and Category with Get-CcdcAsrSpec. A log that cannot be read produces a
+        warning (not swallowed).
 
         Use this to review evidence from a real hardening run before flipping an audit-first rule
         with Set-DomainAsrRuleMode. A rule with zero 1122 events is NOT proof it is safe: it may
         simply not have been exercised, or the host may not be forwarding/enforcing ASR.
-    .PARAMETER ComputerName
-        Hosts to read. Default: the local computer.
     .PARAMETER Since
         Only events at or after this time.
     .PARAMETER Summary
@@ -22,11 +21,10 @@ function Get-DomainAsrAuditEvent {
     .PARAMETER State
         Hardening state (optional; resolved automatically).
     .EXAMPLE
-        Get-DomainAsrAuditEvent -ComputerName DC1,SRV1 -Since (Get-Date).AddDays(-3) -Summary
+        Get-DomainAsrAuditEvent -Since (Get-Date).AddDays(-3) -Summary
     #>
     [CmdletBinding()]
     param(
-        [string[]]$ComputerName = @($env:COMPUTERNAME),
         [datetime]$Since,
         [switch]$Summary,
         [object]$State = $null
@@ -40,9 +38,9 @@ function Get-DomainAsrAuditEvent {
     if ($PSBoundParameters.ContainsKey('Since')) { $filter['StartTime'] = $Since }
 
     $results = New-Object System.Collections.ArrayList
-    foreach ($computer in $ComputerName) {
+    foreach ($computer in @($env:COMPUTERNAME)) {
         try {
-            $events = @(Get-WinEvent -ComputerName $computer -FilterHashtable $filter -ErrorAction Stop)
+            $events = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop)
         } catch {
             if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $_.Exception.Message -like 'No events were found*') {
                 Write-Status -Level Info -Tag ASR "${computer}: no 1121/1122 events in the requested range." -State $State
@@ -96,7 +94,7 @@ function Get-DomainAsrAuditEvent {
     foreach ($s in $summaryRows) {
         Write-Status -Level Info -Tag ASR "$($s.RuleId) [$($s.Category)] $($s.RuleName): $($s.Count) events (blocked $($s.Blocked), audited $($s.Audited)) on $($s.Hosts -join ', ')" -State $State
     }
-    if ($summaryRows.Count -eq 0) { Write-Status -Level Info -Tag ASR 'No ASR 1121/1122 events found on the requested hosts.' -State $State }
+    if ($summaryRows.Count -eq 0) { Write-Status -Level Info -Tag ASR 'No ASR 1121/1122 events found on this computer.' -State $State }
 
     if ($Summary) { return $summaryRows }
     return @($results)

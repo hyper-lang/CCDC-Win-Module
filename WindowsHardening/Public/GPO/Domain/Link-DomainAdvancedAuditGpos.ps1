@@ -308,44 +308,22 @@ function Write-CcdcAuditRollbackManifest {
     # run that fails half way is still restorable; the same file is rewritten with Phase Applied at the end.
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)]$PreState, [Parameter(Mandatory = $true)][hashtable]$Targets,
-        [Parameter(Mandatory = $true)][string]$Phase, $Applied = $null, [object[]]$Endpoints = @(), $Original = $null)
+        [Parameter(Mandatory = $true)][string]$Phase, $Applied = $null, $Original = $null)
     $domain = Get-ADDomain -ErrorAction Stop
     $file = Join-Path $Path $script:CcdcAuditRollbackManifestName
     $created = if ($Original -and $Original.Created) { [string]$Original.Created } else { (Get-Date).ToString('o') }
-    if ($Original) { $Endpoints = @($Original.Endpoints) }
     $manifest = [pscustomobject]@{
         SchemaVersion = 1; Phase = $Phase; Created = $created; Domain = [string]$domain.DNSRoot
         DomainDn = [string]$domain.DistinguishedName; Targets = [pscustomobject]$Targets
-        Policies = @($PreState.Policies); WmiFilter = $PreState.WmiFilter; Endpoints = @($Endpoints); Applied = $Applied }
+        Policies = @($PreState.Policies); WmiFilter = $PreState.WmiFilter; Applied = $Applied }
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8 -ErrorAction Stop
     (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash | Set-Content -LiteralPath "$file.sha256" -Encoding ASCII -ErrorAction Stop
     return $file
 }
 
-function Get-CcdcDomainAuditEndpoints {
-    [CmdletBinding()]
-    param()
-    $domain = Get-ADDomain -ErrorAction Stop
-    $byName = @{}
-    foreach ($dc in @(Get-ADDomainController -Filter * -ErrorAction Stop)) {
-        $name = if ($dc.HostName) { [string]$dc.HostName } else { [string]$dc.Name }
-        if ($name) { $byName[$name.ToLowerInvariant()] = [pscustomobject]@{ ComputerName = $name; Role = 'DC'; SamAccountName = [string]$dc.Name } }
-    }
-    $computers = @(Get-ADComputer -Filter 'Enabled -eq $true' -Properties OperatingSystem, DNSHostName, SamAccountName -ErrorAction Stop)
-    foreach ($computer in $computers) {
-        if (-not ([string]$computer.OperatingSystem -match '^Windows Server\b')) { continue }
-        $name = if ($computer.DNSHostName) { [string]$computer.DNSHostName } else { [string]$computer.Name }
-        if (-not $name) { continue }
-        $key = $name.ToLowerInvariant()
-        if ($byName.ContainsKey($key)) { continue }
-        $byName[$key] = [pscustomobject]@{ ComputerName = $name; Role = 'Server'; SamAccountName = [string]$computer.SamAccountName }
-    }
-    if ($byName.Count -eq 0) { throw 'No domain controllers or enabled Windows Server computers were discovered for baseline preparation.' }
-    return @($byName.Values | Sort-Object Role, ComputerName)
-}
-
 function Initialize-CcdcDomainAuditRollback {
-    # Captures every current endpoint before any legacy link removal or audit GPO import/link.
+    # Validates the audit GPO source and records the pre-run GPO state in the rollback manifest, before any legacy link removal or
+    # audit GPO import/link. Local AD/GPO work only: it never connects to another computer.
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$BackupPath, [string]$DraftPath)
     $spec = Get-CcdcAuditGpoSpec
@@ -353,56 +331,10 @@ function Initialize-CcdcDomainAuditRollback {
     $targets = @{ DC = [string]$domain.DomainControllersContainer; Server = [string]$domain.DistinguishedName }
     if (-not $targets.DC) { throw 'Could not determine the Domain Controllers OU.' }
     $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
-    $baselineScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditBaseline.ps1'
     $names = @{ DC = [string]$source.Policies['DC'].Name; Server = [string]$source.Policies['Server'].Name }
     $preState = Get-CcdcAuditGpoPreState -Names $names -Targets $targets
-    $endpoints = New-Object System.Collections.ArrayList
-    $captureFailures = New-Object System.Collections.ArrayList
-    foreach ($endpoint in (Get-CcdcDomainAuditEndpoints)) {
-        try { $r = Invoke-CcdcAuditEndpointBaseline -ComputerName $endpoint.ComputerName -Action Capture -Spec $spec -BaselineScript $baselineScript }
-        catch { $r = @{ Computer = $endpoint.ComputerName; Status = 'Failed'; Valid = $false; Errors = @(); Error = $_.Exception.Message; Path = $null; CapturePoint = ''; PostGpo = $false; Host = ''; Role = '' } }
-        $validIdentity = ([string]$r.Host -ieq [string]$endpoint.ComputerName -or [string]$r.Host -ieq ([string]$endpoint.ComputerName -split '\.')[0])
-        $validRole = [string]$r.Role -eq [string]$endpoint.Role
-        # A just-created orchestrator baseline only proves pre-GPO state when the
-        # role's audit GPO did not exist before this deployment. On later scope
-        # expansion, require an already validated Manual capture; orchestrator
-        # timing alone cannot establish that this host has never processed policy.
-        $rolePolicy = @($preState.Policies | Where-Object { [string]$_.Key -eq [string]$endpoint.Role } | Select-Object -First 1)
-        $rolePolicyExists = $rolePolicy.Count -eq 1 -and [bool]$rolePolicy[0].Existed
-        $freshEnrollment = [string]$r.CapturePoint -eq 'Orchestrator' -and $rolePolicy.Count -eq 1 -and -not $rolePolicyExists
-        $manualEnrollment = [string]$r.CapturePoint -eq 'Manual'
-        # Re-run of a deployment: the first (Orchestrator) baseline is kept ('Existing'). It is still a proven pre-GPO baseline when it
-        # was captured before every audit GPO that applies to this role was created, so no policy can have been processed since.
-        $applicable = @($preState.Policies | Where-Object { $_.Existed -and $_.Created -and ([string]$endpoint.Role -eq 'DC' -or [string]$_.Key -eq [string]$endpoint.Role) })
-        $capturedAt = [datetime]::MinValue
-        $capturedOk = [datetime]::TryParse([string]$r.CapturedUtc, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$capturedAt)
-        $priorDeployment = [string]$r.CapturePoint -eq 'Orchestrator' -and [string]$r.Status -eq 'Existing' -and $rolePolicyExists -and $capturedOk -and
-            @($applicable | Where-Object { $capturedAt -gt ([datetime]::Parse([string]$_.Created, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)) }).Count -eq 0
-        $validCapture = $r.Valid -and -not $r.Error -and -not $r.PostGpo -and ($freshEnrollment -or $manualEnrollment -or $priorDeployment) -and $validIdentity -and $validRole
-        $row = [pscustomobject]@{ ComputerName = [string]$endpoint.ComputerName; SamAccountName = [string]$endpoint.SamAccountName; Role = [string]$endpoint.Role
-            Status = [string]$r.Status; Valid = [bool]$validCapture; BaselinePath = [string]$r.Path; BaselineHost = [string]$r.Host
-            CapturePoint = [string]$r.CapturePoint; PostGpo = [bool]$r.PostGpo; Errors = @(if ($r.Error) { [string]$r.Error } else { @($r.Errors) }) }
-        [void]$endpoints.Add($row)
-        if (-not $validCapture) {
-            $reason = if ($r.Valid -and -not $r.PostGpo -and -not $freshEnrollment -and -not $manualEnrollment -and -not $priorDeployment) { 'newly scoped endpoint requires a validated Manual baseline because its role audit GPO already existed' } else { @($row.Errors) -join '; ' }
-            [void]$captureFailures.Add("$($endpoint.ComputerName) ($($endpoint.Role)): $reason")
-        }
-    }
-    $endpointFile = Join-Path $BackupPath 'AuditEndpointBaselines.json'
-    $writeEndpointInventory = {
-        param([bool]$RollbackReady, [string]$PreparationStatus)
-        $inventory = [pscustomobject]@{ SchemaVersion = 1; CapturedUtc = [datetime]::UtcNow.ToString('o'); PreparationStatus = $PreparationStatus; RollbackReady = $RollbackReady; Endpoints = @($endpoints) }
-        $inventory | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $endpointFile -Encoding UTF8 -ErrorAction Stop
-        (Get-FileHash -LiteralPath $endpointFile -Algorithm SHA256 -ErrorAction Stop).Hash | Set-Content -LiteralPath "$endpointFile.sha256" -Encoding ASCII -ErrorAction Stop
-    }
-    if ($captureFailures.Count -gt 0) {
-        & $writeEndpointInventory $false 'Failed'
-        throw "Endpoint baseline preparation failed; backup is not rollback-ready and no audit policy changes were made. $($captureFailures -join '; ')"
-    }
-    & $writeEndpointInventory $false 'CapturesValidated'
-    $null = Write-CcdcAuditRollbackManifest -Path $BackupPath -PreState $preState -Targets $targets -Phase 'Planned' -Endpoints @($endpoints)
-    & $writeEndpointInventory $true 'Ready'
-    return [pscustomobject]@{ Endpoints = @($endpoints); RollbackManifest = (Join-Path $BackupPath $script:CcdcAuditRollbackManifestName) }
+    $null = Write-CcdcAuditRollbackManifest -Path $BackupPath -PreState $preState -Targets $targets -Phase 'Planned'
+    return [pscustomobject]@{ RollbackManifest = (Join-Path $BackupPath $script:CcdcAuditRollbackManifestName) }
 }
 
 function Test-CcdcAdvancedAuditGpoSource {
@@ -453,9 +385,6 @@ function Invoke-CcdcAdvancedAuditGpoLink {
             if ($hashProblem) { throw "Existing rollback manifest is not trusted: $hashProblem" }
             $originalManifest = Read-CcdcJsonFile -File $existingManifest
             if ([string]$originalManifest.Phase -ne 'Planned') { throw "A rollback manifest already exists in '$RollbackPath'. It holds the original pre-run state and is never overwritten; run Backup-DomainGpos again for a new backup folder." }
-            if (@($originalManifest.Endpoints | Where-Object { -not $_.Valid }).Count -gt 0 -or @($originalManifest.Endpoints).Count -eq 0) {
-                throw 'Existing rollback manifest does not contain a complete prepared endpoint baseline set.'
-            }
             $preState = [pscustomobject]@{ Policies = @($originalManifest.Policies); WmiFilter = $originalManifest.WmiFilter }
             $targets = @{ DC = [string]$originalManifest.Targets.DC; Server = [string]$originalManifest.Targets.Server }
         } else {
@@ -546,26 +475,18 @@ function Link-DomainAdvancedAuditGpos {
 }
 
 function Test-CcdcAuditPreparationReady {
-    # Returns $null when endpoint preparation is RollbackReady, otherwise the reason it is not. Read only.
+    # Returns $null when the rollback manifest was written, otherwise the reason it was not. Read only.
     [CmdletBinding()]
     param([string]$BackupPath, $Preparation)
-    if (-not $Preparation) { return 'endpoint preparation returned no result' }
-    $endpoints = @($Preparation.Endpoints)
-    if ($endpoints.Count -eq 0) { return 'endpoint preparation captured no endpoints' }
-    if (@($endpoints | Where-Object { -not $_.Valid }).Count -gt 0) { return 'at least one endpoint baseline is not valid' }
+    if (-not $Preparation) { return 'audit preparation returned no result' }
     $manifest = Join-Path $BackupPath $script:CcdcAuditRollbackManifestName
     if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return "the rollback manifest '$manifest' was not written" }
-    $inventory = Join-Path $BackupPath 'AuditEndpointBaselines.json'
-    $problem = Test-CcdcFileHashSidecar -File $inventory
-    if ($problem) { return "endpoint baseline inventory is not trusted: $problem" }
-    try { $doc = Read-CcdcJsonFile -File $inventory } catch { return "endpoint baseline inventory is unreadable: $($_.Exception.Message)" }
-    if (-not $doc.RollbackReady -or [string]$doc.PreparationStatus -ne 'Ready') { return "endpoint baseline inventory is '$($doc.PreparationStatus)' and not RollbackReady" }
     return $null
 }
 
 function Invoke-CcdcDomainAuditDeployment {
     # Safe early-audit stage of Invoke-DomainHardening. Order: pre-flight validation (read only) -> legacy migration -> link.
-    # Callers have already run Backup-DomainGpos and endpoint preparation. Every failure is reported and, once migration has
+    # Callers have already run Backup-DomainGpos and the audit rollback preparation. Every failure is reported and, once migration has
     # started, the policy side is rolled back from the saved transaction state (legacy links restored, new GPOs removed).
     # Returns @{ Status; Applied; RolledBack; Errors; Link }. Never throws.
     [CmdletBinding()]
@@ -639,10 +560,10 @@ function Invoke-CcdcDomainAuditDeployment {
 
     & $fail $(if ($migrationProblem) { 'MigrationFailed' } else { 'LinkFailed' }) "$problem; restoring the legacy audit links and removing anything this run created."
     try {
-        $rb = Restore-DomainAuditGpos -BackupPath $BackupPath -PolicyOnly -State $State
+        $rb = Restore-DomainAuditGpos -BackupPath $BackupPath -State $State
         if ($rb -and $rb.Success) {
             $r.RolledBack = $true
-            Write-Status -Level Info 'Policy-side rollback complete. If endpoints already processed the new policy, run Restore-DomainAuditGpos without -PolicyOnly to restore endpoint baselines.' -State $State
+            Write-Status -Level Info 'Policy-side rollback complete. Settings an endpoint already applied from the new policy are not rolled back by this module.' -State $State
         } else {
             & $fail $r.Status "policy-side rollback did not complete cleanly: $(@($rb.Errors) -join '; '). Run Restore-DomainAuditGpos -BackupPath '$BackupPath' manually."
         }

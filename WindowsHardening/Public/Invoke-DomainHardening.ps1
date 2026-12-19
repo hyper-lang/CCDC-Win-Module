@@ -190,28 +190,17 @@ function Invoke-DomainHardening {
     # Run password operations before downloading the draft GPO package or
     # explicitly importing the GroupPolicy/ActiveDirectory modules for GPO setup.
     $gpoReady = $false
-    $asrSiteEvidenceOk = $true
     $script:CcdcGpoRunState = $State
     try {
         $backupRoot = Initialize-CcdcGpoDraftEnvironment -DraftUri $GpoDraftUri -DraftPath $GpoDraftPath -CachePath $GpoCachePath
         $script:CcdcGpoActiveBackupRoot = $backupRoot
         $domainGpoBackup = Backup-DomainGpos -Path $GpoBackupPath -State $State
         Write-Status "Pre-hardening domain GPO backup: $domainGpoBackup" -State $State
-        # Backup-DomainGpos records no site links. Capture them (AsrSiteLinks.json in the same folder) so
-        # Undo-DomainAsrGpo can restore ASR site links; without that evidence the ASR step is not run.
-        if (-not $SkipAsr) {
-            try {
-                $null = Backup-CcdcAsrSiteLinks -BackupPath $domainGpoBackup -State $State
-            } catch {
-                $asrSiteEvidenceOk = $false
-                Write-Status -Level Warning "ASR site-link capture failed: $($_.Exception.Message)" -State $State
-            }
-        }
         $gpoReady = $true
     } catch {
         Write-Status -Level Warning "GPO preparation failed; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
     }
-    # Advanced auditing replaces the legacy audit GPO only when every endpoint baseline is captured and the
+    # Advanced auditing replaces the legacy audit GPO only when the audit GPO source validates and the
     # rollback manifest is written. If not, auditing is skipped (legacy links untouched) and the other GPO steps continue.
     $auditReady = $false
     $auditPreparation = $null
@@ -220,10 +209,10 @@ function Invoke-DomainHardening {
         try {
             $auditPreparation = Initialize-CcdcDomainAuditRollback -BackupPath $domainGpoBackup -DraftPath $auditDraftPath
             $auditReady = $true
-            Write-Status "Validated pre-change audit baselines on $(@($auditPreparation.Endpoints).Count) domain server/DC endpoint(s)." -State $State
+            Write-Status "Recorded the pre-change audit GPO state in the rollback manifest." -State $State
         } catch {
-            Write-Status -Level Warning "Audit endpoint preparation failed; advanced auditing GPOs will be skipped and legacy audit links left unchanged. Other GPO steps continue. $($_.Exception.Message)" -State $State
-            Add-HardeningWarning -State $State -Warning "[AUDIT GPO] endpoint preparation failed: $($_.Exception.Message)"
+            Write-Status -Level Warning "Audit preparation failed; advanced auditing GPOs will be skipped and legacy audit links left unchanged. Other GPO steps continue. $($_.Exception.Message)" -State $State
+            Add-HardeningWarning -State $State -Warning "[AUDIT GPO] preparation failed: $($_.Exception.Message)"
         }
     }
 
@@ -391,7 +380,7 @@ function Invoke-DomainHardening {
             Write-Status -Level Warning "Advanced auditing was not applied ($($auditOutcome.Status)); continuing with later GPO steps." -State $State
         }
     } else {
-        Write-Status -Level Skip 'Advanced auditing GPOs skipped: endpoint preparation was not rollback-ready' -State $State
+        Write-Status -Level Skip 'Advanced auditing GPOs skipped: audit preparation did not complete' -State $State
     }
 
     $State.NextStepLabel = 'Domain 7/16'
@@ -417,8 +406,6 @@ function Invoke-DomainHardening {
     # renumbered. Advanced auditing (above) replaced the legacy Link-DomainAuditGpo step.
     if ($SkipAsr) {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
-    } elseif (-not $asrSiteEvidenceOk) {
-        Write-Status -Level Warning 'ASR GPO NOT applied: the pre-hardening site-link capture failed, so site links could not be rolled back. Fix the cause and rerun, or use -SkipAsr.' -State $State
     } else {
         $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
         Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 9/16' -ExclusionPath $AsrExclusionPath

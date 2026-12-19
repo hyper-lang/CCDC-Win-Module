@@ -5,8 +5,8 @@
         events, adds a file-system audit rule on each fixed drive, and turns on
         firewall logging for allowed and blocked connections.
     .DESCRIPTION
-        Formerly Data\advancedAuditing.ps1 (menu option 15). Installs .NET Framework
-        4.7+ features first if missing (Windows Server only).
+        Formerly Data\advancedAuditing.ps1 (menu option 15). It changes audit and firewall
+        logging settings only; it installs no Windows features.
     #>
     [CmdletBinding()]
     param([object]$State = $null, [string]$StepLabel)
@@ -41,17 +41,6 @@
                 Write-Status -Level Warning -Tag Auditing "Audit write failed: $failure" -LogMessage "Audit registry write failed: $failure"
             }
         }
-        # Check if .NET Framework 4.7 or later is installed
-        if ((Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" -ErrorAction SilentlyContinue).Release -ge 461808) {
-            Write-Host ".NET Framework 4.7 or later is already installed."
-        }
-        else {
-            # .NET Framework 4.7 or later is not installed; install it
-            Write-Host "Installing .NET Framework 4.7 or later..."
-            Install-WindowsFeature -Name "NET-Framework-45-Features" -IncludeAllSubFeature -Source "C:\sources\sxs"
-            Write-Host ".NET Framework 4.7 or later has been installed."
-        }
-
         #This script enables auditing for various event categories on a Windows system
 
         # Enable auditing of successful and failed logon events
