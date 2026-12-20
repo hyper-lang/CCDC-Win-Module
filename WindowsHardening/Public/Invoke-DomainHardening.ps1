@@ -59,7 +59,8 @@ function Invoke-DomainHardening {
         access remain product-specific. XAMPP opens TCP 80/443; MySQLMariaDB opens TCP
         3306 and 33060. These two roles are firewall-only and do not configure services.
         If omitted, the run offers computer selections for each common role, then asks
-        whether to link additional GPO profiles. Use -NoPrompt to skip role assignments
+        whether to link additional GPO profiles, and asks again after each pass until no
+        profiles remain or the answer is no. Use -NoPrompt to skip role assignments
         when running unattended.
     .PARAMETER NoPrompt
         Skip server role selection prompts. If Splunk is not skipped, pass -SplunkIP.
@@ -200,20 +201,10 @@ function Invoke-DomainHardening {
     } catch {
         Write-Status -Level Warning "GPO preparation failed; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
     }
-    # Advanced auditing replaces the legacy audit GPO only when the audit GPO source validates and the
-    # rollback manifest is written. If not, auditing is skipped (legacy links untouched) and the other GPO steps continue.
-    $auditReady = $false
-    $auditPreparation = $null
+    # Advanced auditing GPOs (all domain computers) replace the legacy 'CCDC v1 Domain Audit' GPO, which is deleted after the new GPOs link.
+    $auditReady = $gpoReady
     if ($gpoReady) {
         $auditDraftPath = if ($AuditGpoSourcePath) { $AuditGpoSourcePath } else { Join-Path $backupRoot 'DomainAudit' }
-        try {
-            $auditPreparation = Initialize-CcdcDomainAuditRollback -BackupPath $domainGpoBackup -DraftPath $auditDraftPath
-            $auditReady = $true
-            Write-Status "Recorded the pre-change audit GPO state in the rollback manifest." -State $State
-        } catch {
-            Write-Status -Level Warning "Audit preparation failed; advanced auditing GPOs will be skipped and legacy audit links left unchanged. Other GPO steps continue. $($_.Exception.Message)" -State $State
-            Add-HardeningWarning -State $State -Warning "[AUDIT GPO] preparation failed: $($_.Exception.Message)"
-        }
     }
 
     $State.NextStepLabel = 'Domain 3/16'
@@ -283,55 +274,86 @@ function Invoke-DomainHardening {
         }
     }
 
+    # Prompts for one pass of additional GPOs: pick roles from $PromptDefinitions, then the computers for each.
+    # Returns a hashtable of Role -> selected computer names (roles with no selection are omitted).
+    $selectAdditionalRoles = {
+        param([object[]]$PromptDefinitions)
+        $picked = @{}
+        $optionNumber = 0
+        $additionalOptions = @($PromptDefinitions | ForEach-Object {
+            $optionNumber++
+            @{ Key = "$optionNumber"; Label = $_.Label; Value = $_.Role }
+        })
+        $additionalRoles = Read-Choice -Title 'Additional GPOs' `
+            -Prompt 'Select additional GPOs to link' -Options $additionalOptions `
+            -Multiple -AllowEmpty -Hint 'Enter one or more option numbers (for example 1,3)' -State $State
+
+        foreach ($roleKey in @($additionalRoles)) {
+            $definition = $PromptDefinitions | Where-Object Role -eq $roleKey | Select-Object -First 1
+            if (-not $definition) { continue }
+            $isLinuxRole = $roleKey -eq 'LinuxSSH'
+            $computers = @(Get-ADComputer -Filter * -Properties OperatingSystem, Enabled, PrimaryGroupID -ErrorAction Stop |
+                Where-Object {
+                    if (-not $_.Enabled) { return $false }
+                    $osName = [string]$_.OperatingSystem
+                    if ($isLinuxRole) {
+                        # Include unknown OS metadata so Linux computer objects without
+                        # an OperatingSystem attribute remain selectable.
+                        return ($osName -match 'Linux|Ubuntu|Red Hat|CentOS|Debian|SUSE|Rocky|AlmaLinux') -or
+                            [string]::IsNullOrWhiteSpace($osName)
+                    }
+                    return $osName -match '^Windows (Server|10|11)\b'
+                } |
+                Sort-Object Name)
+
+            if ($computers.Count -eq 0) {
+                Write-Status -Level Skip "No enabled computers found for $($definition.Label)" -State $State
+                continue
+            }
+
+            $optionNumber = 0
+            $computerOptions = @($computers | ForEach-Object {
+                $optionNumber++
+                $osLabel = if ($_.OperatingSystem) { " - $($_.OperatingSystem)" } else { ' - OS not recorded' }
+                $dcMarker = if ($_.PrimaryGroupID -eq 516) { ' - domain controller' } else { '' }
+                @{ Key = "$optionNumber"; Label = "{0}{1}{2}" -f $_.Name, $osLabel, $dcMarker; Value = $_.Name }
+            })
+            $servers = Read-Choice -Title "$($definition.Label) servers" `
+                -Prompt "Select computers that need the $($definition.Label) GPO" `
+                -Options $computerOptions -Multiple -AllowEmpty `
+                -Hint 'Enter one or more option numbers (for example 1,3)' -State $State
+            if (-not $servers -or @($servers).Count -eq 0) { continue }
+            $picked[$roleKey] = @($servers)
+        }
+        return $picked
+    }
+
+    # Links one set of additional roles (Role -> computers) with the same per-role handling for every pass.
+    $linkAdditionalRoles = {
+        param([hashtable]$Selection)
+        foreach ($definition in $additionalDefinitions) {
+            $roleKey = $definition.Role
+            if (-not $Selection.ContainsKey($roleKey)) { continue }
+            $servers = @($Selection[$roleKey] | Where-Object { $_ })
+            if ($servers.Count -eq 0) {
+                Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
+                continue
+            }
+            $State.NextStepLabel = $definition.Step
+            if ($roleKey -eq 'LinuxSSH') {
+                Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
+            }
+            Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
+        }
+    }
+
+    $additionalPromptAccepted = $false
     if ($gpoReady -and -not $NoPrompt -and (Read-YesNo -Message 'Link additional GPOs? (y/n): ') -eq 'y') {
+        $additionalPromptAccepted = $true
         $promptDefinitions = @($additionalDefinitions | Where-Object { -not $RoleServers.ContainsKey($_.Role) })
         if ($promptDefinitions.Count -gt 0) {
-            $optionNumber = 0
-            $additionalOptions = @($promptDefinitions | ForEach-Object {
-                $optionNumber++
-                @{ Key = "$optionNumber"; Label = $_.Label; Value = $_.Role }
-            })
-            $additionalRoles = Read-Choice -Title 'Additional GPOs' `
-                -Prompt 'Select additional GPOs to link' -Options $additionalOptions `
-                -Multiple -AllowEmpty -Hint 'Enter one or more option numbers (for example 1,3)' -State $State
-
-            foreach ($roleKey in @($additionalRoles)) {
-                $definition = $promptDefinitions | Where-Object Role -eq $roleKey | Select-Object -First 1
-                if (-not $definition) { continue }
-                $isLinuxRole = $roleKey -eq 'LinuxSSH'
-                $computers = @(Get-ADComputer -Filter * -Properties OperatingSystem, Enabled, PrimaryGroupID -ErrorAction Stop |
-                    Where-Object {
-                        if (-not $_.Enabled) { return $false }
-                        $osName = [string]$_.OperatingSystem
-                        if ($isLinuxRole) {
-                            # Include unknown OS metadata so Linux computer objects without
-                            # an OperatingSystem attribute remain selectable.
-                            return ($osName -match 'Linux|Ubuntu|Red Hat|CentOS|Debian|SUSE|Rocky|AlmaLinux') -or
-                                [string]::IsNullOrWhiteSpace($osName)
-                        }
-                        return $osName -match '^Windows (Server|10|11)\b'
-                    } |
-                    Sort-Object Name)
-
-                if ($computers.Count -eq 0) {
-                    Write-Status -Level Skip "No enabled computers found for $($definition.Label)" -State $State
-                    continue
-                }
-
-                $optionNumber = 0
-                $computerOptions = @($computers | ForEach-Object {
-                    $optionNumber++
-                    $osLabel = if ($_.OperatingSystem) { " - $($_.OperatingSystem)" } else { ' - OS not recorded' }
-                    $dcMarker = if ($_.PrimaryGroupID -eq 516) { ' - domain controller' } else { '' }
-                    @{ Key = "$optionNumber"; Label = "{0}{1}{2}" -f $_.Name, $osLabel, $dcMarker; Value = $_.Name }
-                })
-                $servers = Read-Choice -Title "$($definition.Label) servers" `
-                    -Prompt "Select computers that need the $($definition.Label) GPO" `
-                    -Options $computerOptions -Multiple -AllowEmpty `
-                    -Hint 'Enter one or more option numbers (for example 1,3)' -State $State
-                if (-not $servers -or @($servers).Count -eq 0) { continue }
-                $selectedAdditionalRoleServers[$roleKey] = @($servers)
-            }
+            $firstPass = @(& $selectAdditionalRoles $promptDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
+            if ($firstPass) { foreach ($roleKey in $firstPass.Keys) { $selectedAdditionalRoleServers[$roleKey] = $firstPass[$roleKey] } }
         }
     }
 
@@ -354,18 +376,18 @@ function Invoke-DomainHardening {
     $State.NextStepLabel = 'Domain 5/16'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
-    # Ordering is a safety control: audit GPO row 45 turns Windows Defender Firewall On for all profiles on every server and DC.
+    # Ordering is a safety control: audit GPO row 45 turns Windows Defender Firewall On for all profiles on every domain computer (servers, DCs and workstations).
     # The baseline firewall GPOs (AD allow + 'Domain Allow AD + Core + Default Block', which carries the RDP/SSH/WinRM management
     # allow rules) are therefore linked first, so no host can process the audit GPO without the management allow rules already
     # linked. If the firewall GPO step fails the audit GPOs are still linked; the warning below tells the operator what to check.
     if ($auditReady -and -not $script:CcdcFirewallBaselineLinked) {
-        Write-Status -Level Warning "Advanced auditing turns Windows Defender Firewall On for all profiles on servers and DCs, but the baseline firewall GPO ('Domain Allow AD + Core + Default Block') did not link cleanly. Inbound RDP/WinRM/SSH/SMB can be cut on hosts that relied on a disabled firewall or profile-scoped allow rules. Before the next refresh, confirm the management allow rules exist or add an Any-profile allow rule, for example: New-NetFirewallRule -DisplayName 'Mgmt TCP 22' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any" -State $State
+        Write-Status -Level Warning "Advanced auditing turns Windows Defender Firewall On for all profiles on every domain computer (servers, DCs and workstations), but the baseline firewall GPO ('Domain Allow AD + Core + Default Block') did not link cleanly. Inbound RDP/WinRM/SSH/SMB can be cut on hosts that relied on a disabled firewall or profile-scoped allow rules. Before the next refresh, confirm the management allow rules exist or add an Any-profile allow rule, for example: New-NetFirewallRule -DisplayName 'Mgmt TCP 22' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any" -State $State
         Add-HardeningWarning -State $State -Warning '[AUDIT GPO] Firewall baseline GPO not linked before the audit GPO turns the firewall On; verify inbound management access (GPO-CATALOG.md, Firewall management-access hazard).'
     }
     $State.NextStepLabel = 'Domain 6/16'
     if ($auditReady) {
         $auditParams = @{
-            BackupPath = $domainGpoBackup; Preparation = $auditPreparation; DraftPath = $auditDraftPath
+            BackupPath = $domainGpoBackup; DraftPath = $auditDraftPath
             DeploymentParameter = $AuditDeploymentParameter; TranscriptionOutputDirectory = $AuditTranscriptionOutputDirectory
             EventLogReaderSid = $AuditEventLogReaderSid; EventLogReaderSddl = $AuditEventLogReaderSddl
             DnsAnalyticalCapacityApproved = $AuditDnsAnalyticalCapacityApproved
@@ -403,7 +425,7 @@ function Invoke-DomainHardening {
     }
 
     # ASR shares step 9 with the Good GPO (both Defender/endpoint policy) so the 'Domain N/16' labels are not
-    # renumbered. Advanced auditing (above) replaced the legacy Link-DomainAuditGpo step.
+    # renumbered. Advanced auditing (above) replaced the legacy audit GPO step.
     if ($SkipAsr) {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
     } else {
@@ -427,19 +449,30 @@ function Invoke-DomainHardening {
         }
     }
 
-    foreach ($definition in $additionalDefinitions) {
-        $roleKey = $definition.Role
-        if (-not $selectedAdditionalRoleServers.ContainsKey($roleKey)) { continue }
-        $servers = @($selectedAdditionalRoleServers[$roleKey] | Where-Object { $_ })
-        if ($servers.Count -eq 0) {
-            Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
-            continue
+    & $linkAdditionalRoles $selectedAdditionalRoleServers
+
+    # After the selected additional GPOs are linked, offer the roles that are still unlinked (and were not
+    # supplied through -RoleServers) until the operator declines or none remain. Backups were taken before
+    # any linking and are not repeated; each pass only selects computers and links the chosen roles.
+    # Roles already selected are never offered again, so no GPO is linked twice.
+    if ($additionalPromptAccepted) {
+        while ($true) {
+            $remainingDefinitions = @($additionalDefinitions | Where-Object {
+                -not $RoleServers.ContainsKey($_.Role) -and -not $selectedAdditionalRoleServers.ContainsKey($_.Role)
+            })
+            if ($remainingDefinitions.Count -eq 0) { break }
+            if ((Read-YesNo -Message 'Link more additional GPOs? (y/n): ') -ne 'y') { break }
+            $nextPass = @(& $selectAdditionalRoles $remainingDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
+            if (-not $nextPass -or $nextPass.Count -eq 0) { break }
+            try {
+                Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $backupRoot | Out-Null
+            } catch {
+                Write-Status -Level Warning "Additional draft GPO package unavailable; no more additional GPOs will be linked. $($_.Exception.Message)" -State $State
+                break
+            }
+            foreach ($roleKey in $nextPass.Keys) { $selectedAdditionalRoleServers[$roleKey] = $nextPass[$roleKey] }
+            & $linkAdditionalRoles $nextPass
         }
-        $State.NextStepLabel = $definition.Step
-        if ($roleKey -eq 'LinuxSSH') {
-            Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
-        }
-        Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
     }
 
     $State.NextStepLabel = 'Domain 12/16'

@@ -88,9 +88,9 @@ WindowsHardening/
 │   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers,
 │   │                Remove-RDPUsers, Add-RDPUsers, Protect-Mimikatz
 │   ├── Network/     Invoke-NetworkHardening, Set-FirewallConfiguration, Add-FirewallPort,
-│   │                Get-FirewallPortOptions, Remove-RemoteManagement
+│   │                Get-FirewallPortOptions
 │   ├── Services/    Invoke-ServiceHardening, Mitigate-EternalBlue, Disable-UnusedNetworkProtocols,
-│   │                Enable-Defender, Set-RestrictedExecutionPolicy, Install-AppControl
+│   │                Enable-Defender, Install-AppControl
 │   ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
 │   ├── Patching/    Install-EternalBluePatch
 │   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
@@ -148,7 +148,7 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 8/15`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 9/16`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 Pass only narrow file or application-folder paths using `-AsrExclusionPath`. This configures the GPO's global ASR-only exclusions, not Microsoft Defender Antivirus file and folder exclusions. The configured paths apply globally across all ASR rules; folder paths cover descendants recursively, and a path without a trailing separator may be a folder on a target. Rule tables describe support for each exclusion type; per-rule honoring of ASR-only exclusions was not separately tested. Re-importing the ASR GPO resets rule modes and removes old exclusions, so repeat any exclusions on each hardening run.
 
@@ -157,9 +157,6 @@ Prerequisite inspection runs only on the DC executing the command. On each membe
 ```powershell
 Invoke-DomainHardening -SkipSplunk -AsrExclusionPath 'C:\Program Files\Vendor\Agent\agent.exe'
 Get-DomainAsrAuditEvent -Since (Get-Date).AddDays(-7) -Summary
-$backupPath = Read-Host 'Paste the exact Pre-hardening domain GPO backup path from the run log'
-Undo-DomainAsrGpo -BackupPath $backupPath -WhatIf
-Undo-DomainAsrGpo -BackupPath $backupPath
 ```
 
 Before promoting an audit-first rule, verify that Splunk forwards `Microsoft-Windows-Windows Defender/Operational` events 1121 (blocked) and 1122 (would block), then review real workload evidence. Only after that review, preview and apply the promotion:
@@ -175,14 +172,16 @@ To reverse the promotion, set the rule back to Audit:
 Set-DomainAsrRuleMode -Rule 'd1e49aac-8f56-4280-b9ba-993a6d77406c' -Mode Audit
 ```
 
-Paste the exact `Pre-hardening domain GPO backup: <path>` recorded in the run log when prompted for rollback. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events. Rollback restores pre-existing ASR GPOs and their domain and OU links; newly created ASR GPOs are unlinked and removed. Site links are not captured or restored. For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection.
+The run logs `Pre-hardening domain GPO backup: <path>`, a plain copy of every GPO; there is no automatic rollback, so to back the ASR GPOs out unlink or delete them. Remote event reads require Event Log access; hosts that cannot be read warn and are skipped, and Defender may deduplicate repeated events.  For Exchange filtering, unresolved Exchange detection or early lookup failure stops before GPO changes; later Exchange import/filter/link failures can leave the main ASR GPO applied and require operator inspection.
 
-Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with a WMI filter for Windows Server product types (member servers and DCs); the separate DC policy is linked to the Domain Controllers OU, and workstations are excluded. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
+Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with no WMI filter, so it reaches workstations, member servers and DCs; the separate DC policy is linked to the Domain Controllers OU. The old `CCDC v1 Domain Audit` GPO is deleted after the new ones link. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (Sysmon, IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
 
 By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
 computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
 After those selections, it asks whether to link additional GPOs. If yes, choose one or
-more optional profiles, then select the computers for each profile. Optional profiles
+more optional profiles, then select the computers for each profile. After those GPOs
+link, it asks "Link more additional GPOs?" and offers only the profiles not yet linked,
+repeating until you answer no or none remain. Optional profiles
 include SQL Browser, Linux SSH, SNMP, AD CS, Ping, XAMPP, and MySQL/MariaDB.
 Linux computer objects appear in the Linux SSH picker when their OS is identified as Linux
 or their OS attribute is blank. The Linux SSH GPO sets the Remote Interactive logon right
@@ -805,3 +804,10 @@ the function's log output.
   TCP 5985/5986 firewall rules with that choice. `-NoPrompt` disables WinRM unless
   `-SkipWinRM` or `-PreserveManagementPort` is given. RDP is disabled unless
   `-SkipRDP` is given. Plan access accordingly before applying hardening remotely.
+
+## Download base URL
+
+The product download base URL is defined only in `loader.ps1` (`$CcdcBaseUrl`) and
+`WindowsHardening/Data/Distribution.psd1` (`CcdcBaseUrl`). Every zip URI is derived from one of
+the two. A mirror or BYU-links refresh changes both values (a test fails if they differ), plus the
+copy-paste `irm` lines in this README. See DEVELOPING.md, "Download base URL".

@@ -4,8 +4,9 @@
 
 # -- Module constants ---------------------------------------------------------
 
+# Missing Data files are pulled from the product repo's Data folder (base URL: Data/Distribution.psd1).
 # No trailing slash: callers append "/<file>".
-$script:CcdcRepoUrl = 'https://raw.githubusercontent.com/BYU-CCDC/public-ccdc-resources/main/windows/hardening'
+$script:CcdcRepoUrl = "$script:CcdcBaseUrl/WindowsHardening/Data"
 $script:RequiredFiles = @('ports.json', 'patchURLs.json', 'wordlist.txt')
 $script:FallbackPorts = @{
     ports = @{

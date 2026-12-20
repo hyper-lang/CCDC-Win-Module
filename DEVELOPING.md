@@ -84,8 +84,8 @@ The loader does the following:
 2. Enables TLS 1.2, since Windows PowerShell 5.1 defaults to protocols GitHub rejects,
    and turns off the progress bar, which slows 5.1 downloads badly.
 3. Sets the execution policy to `Bypass` for the Process scope only. The module is unsigned.
-4. Downloads the prebuilt module ZIP,
-   `https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/WindowsHardening.zip`.
+4. Downloads the prebuilt module ZIP, `<base URL>/WindowsHardening.zip`, where the base
+   URL is the loader's own `$CcdcBaseUrl` (see "Download base URL" below).
    `-ModuleZipUri` overrides this direct ZIP URL.
 5. Checks that the ZIP is not empty, extracts it to a temporary work folder, requires
    `WindowsHardening/WindowsHardening.psd1` at the archive root, and validates the
@@ -118,7 +118,7 @@ The root module runs top to bottom, once per import:
    each other in any order. **Top-level code in a file also runs at this point.** A few
    files use that to define module constants: `Log.ps1` defines
    `$script:TrackedOperations`, and `Initialize-Context.ps1` defines
-   `$script:CcdcRepoUrl`, `$script:RequiredFiles` and `$script:FallbackPorts`. Keep
+   `$script:CcdcRepoUrl` (built from `$script:CcdcBaseUrl`), `$script:RequiredFiles` and `$script:FallbackPorts`. Keep
    top-level code to constants. Don't call functions there, because the file defining
    them may not have been sourced yet.
 4. **OS detection.** It calls `Get-OperatingSystemInfo` once, which caches the result in
@@ -339,7 +339,7 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 ### Local path development notes
 
 - Catalog data (`Data/LocalCatalog`) is the policy source of truth. `Private/LocalCatalog` renders it, and
-  `Private/LocalHardening` selects, backs up, imports, reads back and restores it. `Invoke-LocalHardening`
+  `Public/GPO/Local` selects, backs up, imports, reads back and restores it. `Invoke-LocalHardening`
   imports the generated `LocalPolicy.zip` by default. `-RenderFromCatalog` renders on the host instead.
   The catalog loop owns content. The local hardening machinery applies it.
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
@@ -462,9 +462,6 @@ Write-Status -Tag Services "Done." -LogMessage "Invoke-ServiceHardening complete
    required password and Splunk prompts still occur unless their values or skip switches are supplied.
 5. Shows the summary with `Show-OperationSummary`, appends this run's new
    `$global:Error` entries to `Desktop\hard.txt`, and prints the overall result.
-
-`Set-RestrictedExecutionPolicy` sets the **LocalMachine** policy. The current session
-keeps its Process-scope `Bypass`, so it runs last, and later sessions get `Restricted`.
 
 **Prompts in a full run.** The Administrator password is prompted first unless a
 `-SaltPhrase` is supplied. Zulu then prompts for its seed if needed; Splunk prompts for its
@@ -671,7 +668,7 @@ These have all caused real bugs here.
    Wrapping them in `try` does nothing.
 5. **`$Error` inside a module is not `$global:Error`.** Errors land in `$global:Error`.
    Code that removes an expected error, or counts a run's errors, uses `$global:Error`
-   (see `Set-RestrictedExecutionPolicy` and `Invoke-WindowsHardening`).
+   (see `Invoke-WindowsHardening`).
 6. **`switch` doesn't stop at the first match.** Without `break`, every matching case
    runs. `switch -Wildcard` can therefore return two values, an array.
 7. **PowerShell 5.1 only.** No `??`, `?:`, `&&`, `||` or `-Parallel`, and nothing from
@@ -736,7 +733,6 @@ The four exported ASR commands and supported public parameters are:
 | Command | Parameters |
 |---|---|
 | `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel`, `-ExclusionPath` |
-| `Undo-DomainAsrGpo` | `-BackupPath`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Get-DomainAsrAuditEvent` | `-Since`, `-Summary`, `-State` |
 
@@ -764,3 +760,21 @@ The four command signatures above match their function declarations; `Get-Help <
    it changed.
 9. Run the parse and export check, then test it on a VM, both as a DC and as a
    non-DC machine.
+
+## Download base URL
+
+The product download base URL (the `hyper-lang/CCDC-Win-Module` raw `main` path) is written
+in exactly two places:
+
+1. `loader.ps1`, `$CcdcBaseUrl`. The loader runs before the module exists. It builds the
+   `WindowsHardening.zip` and `LocalPolicy.zip` defaults from it. `-ModuleZipUri` and
+   `-LocalPolicyZipUri` still override them.
+2. `WindowsHardening/Data/Distribution.psd1`, `CcdcBaseUrl`. The module reads it without
+   network through `Get-CcdcBaseUrl` in `Private/ArtifactResolver.ps1` and derives
+   `LocalPolicy.zip`, `GPO-Core.zip`, `GPO-Additional.zip` and the `Data/` file pull URL from it.
+   Per-zip overrides (`-BundleUri`, `-GpoDraftUri`, ...) are unchanged.
+
+The publish step reads the value from the exported data file and checks that it equals the
+loader's. A test fails if the two differ or if any other `.ps1` contains the literal. To move
+the product (for example the BYU-links refresh), change both values together and nothing else
+in code. The README one-liners are copy-paste text and must be updated by hand to match.

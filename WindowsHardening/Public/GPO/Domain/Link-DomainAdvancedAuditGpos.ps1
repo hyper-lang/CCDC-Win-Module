@@ -4,8 +4,8 @@
 # Backup folders are found through manifest.xml (display name + policy=<Key> comment) and cross-checked against the index
 # (BackupId, SHA-256 of every file); GUID folder names change on every re-export and are never hard-coded.
 #
-# Scope: DC policy -> Domain Controllers OU only. Server policy -> domain root, filtered by the WMI filter
-# 'CCDC Audit - Servers and Domain Controllers' (Win32_OperatingSystem ProductType <> 1: servers and DCs, not workstations).
+# Scope: DC policy -> Domain Controllers OU only. Server policy -> domain root with no WMI filter, so it reaches every
+# domain-joined computer (member servers, DCs and workstations). A DC also processes the DC policy, linked closer, which wins.
 # Security filtering is NOT used: Authenticated Users keeps Read+Apply (verified after linking) so processing never breaks.
 # Links are not enforced so the DC policy, linked closer to DCs, wins on a DC.
 
@@ -15,8 +15,6 @@ if ($PSScriptRoot) {
 } elseif ($script:DataPath) {
     $script:CcdcAuditGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
 }
-$script:CcdcAuditGpoWmiFilterName = 'CCDC Audit - Servers and Domain Controllers'
-$script:CcdcAuditGpoWmiFilterQuery = 'SELECT * FROM Win32_OperatingSystem WHERE ProductType <> "1"'
 
 function ConvertFrom-CseList {
     # Canonical CSE list: one "[CSE{tool1}{tool2}]" per CSE GUID (upper case, tools merged and sorted), sorted by CSE GUID.
@@ -183,34 +181,17 @@ function Get-CcdcAuditStartupFile {
     return $path
 }
 
-function Set-CcdcAuditGpoWmiFilter {
-    # Creates (or updates in place) the WMI filter and attaches it to the GPO. Idempotent: one filter object, same query.
+function Clear-CcdcAuditGpoWmiFilter {
+    # The audit GPOs apply to every computer, so no WMI filter may stay attached. Clears a reference left by an earlier version of this
+    # module (idempotent: nothing to do when none is set). The old filter object is left in place; it is harmless when unused.
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$GpoName, [string]$FilterName = $script:CcdcAuditGpoWmiFilterName, [string]$Query = $script:CcdcAuditGpoWmiFilterQuery)
+    param([Parameter(Mandatory=$true)][string]$GpoName)
     $domain = Get-ADDomain -ErrorAction Stop
-    $container = "CN=SOM,CN=WMIPolicy,CN=System,$($domain.DistinguishedName)"
-    $parm2 = '1;3;10;{0};WQL;root\CIMv2;{1};' -f $Query.Length, $Query
-    $existing = @(Get-CcdcAuditGpoWmiFilterObject -FilterName $FilterName)
-    if ($existing.Count -gt 1) { throw "More than one WMI filter named '$FilterName' exists; remove the duplicates first." }
-    if ($existing.Count -eq 1) {
-        $filterId = [string]$existing[0].'msWMI-ID'
-        if ([string]$existing[0].'msWMI-Parm2' -ne $parm2) {
-            Set-ADObject -Identity $existing[0].DistinguishedName -Replace @{ 'msWMI-Parm2' = $parm2 } -ErrorAction Stop
-        }
-    } else {
-        $filterId = '{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}'
-        $stamp = [datetime]::UtcNow.ToString('yyyyMMddHHmmss.ffffff') + '-000'
-        New-ADObject -Name $filterId -Type 'msWMI-Som' -Path $container -OtherAttributes @{
-            'msWMI-Name' = $FilterName; 'msWMI-ID' = $filterId; 'msWMI-Author' = 'CCDC Hardening'
-            'msWMI-Parm1' = 'Servers and domain controllers (not workstations) for the advanced auditing GPO'; 'msWMI-Parm2' = $parm2
-            'msWMI-CreationDate' = $stamp; 'msWMI-ChangeDate' = $stamp } -ErrorAction Stop
-    }
     $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
     $gpoDn = "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)"
-    $reference = '[{0};{1};0]' -f $domain.DNSRoot, $filterId
     $current = Get-ADObject -Identity $gpoDn -Properties gPCWQLFilter -ErrorAction Stop
-    if ([string]$current.gPCWQLFilter -ne $reference) { Set-ADObject -Identity $gpoDn -Replace @{ gPCWQLFilter = $reference } -ErrorAction Stop }
-    return $filterId
+    if ([string]$current.gPCWQLFilter) { Set-ADObject -Identity $gpoDn -Clear gPCWQLFilter -ErrorAction Stop; return $true }
+    return $false
 }
 
 function Assert-CcdcAuditGpoAuthenticatedUsersRead {
@@ -242,16 +223,6 @@ function Test-CcdcAuditGpoImported {
     Assert-CcdcAuditGpoCse -Actual ([string]$adGpo.gPCMachineExtensionNames) -ExpectedPairs $Expected.CsePairs -Label "Imported '$($Expected.DisplayName)'"
 }
 
-function Get-CcdcAuditGpoWmiFilterObject {
-    # The WMI filter object(s) with the given name (0, 1 or more). Read only.
-    [CmdletBinding()]
-    param([string]$FilterName = $script:CcdcAuditGpoWmiFilterName)
-    $domain = Get-ADDomain -ErrorAction Stop
-    $container = "CN=SOM,CN=WMIPolicy,CN=System,$($domain.DistinguishedName)"
-    return @(Get-ADObject -SearchBase $container -SearchScope OneLevel -LDAPFilter '(objectClass=msWMI-Som)' `
-        -Properties 'msWMI-Name', 'msWMI-Parm2', 'msWMI-ID' -ErrorAction Stop | Where-Object { $_.'msWMI-Name' -eq $FilterName })
-}
-
 function Find-CcdcGpoByName {
     # Returns the GPO or $null when it does not exist. Any other failure (AD unreachable, access denied) is rethrown so that
     # "absent" is never concluded from an error.
@@ -263,78 +234,6 @@ function Find-CcdcGpoByName {
         if ($text -match 'NotFound|cannot be found|could not be found|does not exist|not found') { return $null }
         throw
     }
-}
-
-function Get-CcdcAuditGpoPreState {
-    # Read-only capture, BEFORE any import/filter creation, of what exists: each audit GPO (id, status, WMI filter reference,
-    # permissions, links at its own target) and the WMI filter (id, query). Used by Restore-DomainAuditGpos.
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][hashtable]$Names, [Parameter(Mandatory = $true)][hashtable]$Targets)
-    $domain = Get-ADDomain -ErrorAction Stop
-    $policies = New-Object System.Collections.ArrayList
-    foreach ($key in 'DC', 'Server') {
-        $name = [string]$Names[$key]
-        $gpo = Find-CcdcGpoByName -Name $name
-        $entry = [ordered]@{ Key = $key; Name = $name; Existed = [bool]$gpo; Id = $null; Created = $null; GpoStatus = $null; WmiFilterReference = $null; Permissions = @(); Links = @() }
-        if ($gpo) {
-            $entry.Id = ([string]$gpo.Id).Trim('{', '}')
-            # Creation time (UTC): a host baseline captured before this instant cannot have processed the GPO (re-run vs scope-expansion test).
-            if ($gpo.PSObject.Properties["CreationTime"] -and $gpo.CreationTime) { $entry.Created = ([datetime]$gpo.CreationTime).ToUniversalTime().ToString('o') }
-            $entry.GpoStatus = [string]$gpo.GpoStatus
-            $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" -Properties gPCWQLFilter -ErrorAction Stop
-            $entry.WmiFilterReference = [string]$adGpo.gPCWQLFilter
-            $entry.Permissions = @(Get-GPPermission -Name $name -All -ErrorAction Stop | ForEach-Object {
-                [ordered]@{ Name = [string]$_.Trustee.Name; SidType = [string]$_.Trustee.SidType; Permission = [string]$_.Permission } })
-            $links = New-Object System.Collections.ArrayList
-            foreach ($t in @($Targets.Values | Sort-Object -Unique)) {
-                $link = @((Get-GPInheritance -Target $t -ErrorAction Stop).GpoLinks | Where-Object { $_.DisplayName -eq $name }) | Select-Object -First 1
-                if ($link) { [void]$links.Add([ordered]@{ Target = $t; Enabled = [string]$link.Enabled; Enforced = [string]$link.Enforced; Order = [string]$link.Order }) }
-            }
-            $entry.Links = @($links)
-        }
-        [void]$policies.Add([pscustomobject]$entry)
-    }
-    $filters = @(Get-CcdcAuditGpoWmiFilterObject)
-    if ($filters.Count -gt 1) { throw "More than one WMI filter named '$script:CcdcAuditGpoWmiFilterName' exists; remove the duplicates first." }
-    $filter = [ordered]@{ Name = $script:CcdcAuditGpoWmiFilterName; Existed = ($filters.Count -eq 1); Id = $null; Parm2 = $null }
-    if ($filters.Count -eq 1) { $filter.Id = [string]$filters[0].'msWMI-ID'; $filter.Parm2 = [string]$filters[0].'msWMI-Parm2' }
-    return [pscustomobject]@{ Policies = @($policies); WmiFilter = [pscustomobject]$filter }
-}
-
-$script:CcdcAuditRollbackManifestName = 'AuditGpoRollback.json'
-
-function Write-CcdcAuditRollbackManifest {
-    # Writes AuditGpoRollback.json (+ .sha256) in the GPO backup folder. Phase Planned is written BEFORE the first mutation so a
-    # run that fails half way is still restorable; the same file is rewritten with Phase Applied at the end.
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)]$PreState, [Parameter(Mandatory = $true)][hashtable]$Targets,
-        [Parameter(Mandatory = $true)][string]$Phase, $Applied = $null, $Original = $null)
-    $domain = Get-ADDomain -ErrorAction Stop
-    $file = Join-Path $Path $script:CcdcAuditRollbackManifestName
-    $created = if ($Original -and $Original.Created) { [string]$Original.Created } else { (Get-Date).ToString('o') }
-    $manifest = [pscustomobject]@{
-        SchemaVersion = 1; Phase = $Phase; Created = $created; Domain = [string]$domain.DNSRoot
-        DomainDn = [string]$domain.DistinguishedName; Targets = [pscustomobject]$Targets
-        Policies = @($PreState.Policies); WmiFilter = $PreState.WmiFilter; Applied = $Applied }
-    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8 -ErrorAction Stop
-    (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash | Set-Content -LiteralPath "$file.sha256" -Encoding ASCII -ErrorAction Stop
-    return $file
-}
-
-function Initialize-CcdcDomainAuditRollback {
-    # Validates the audit GPO source and records the pre-run GPO state in the rollback manifest, before any legacy link removal or
-    # audit GPO import/link. Local AD/GPO work only: it never connects to another computer.
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$BackupPath, [string]$DraftPath)
-    $spec = Get-CcdcAuditGpoSpec
-    $domain = Get-ADDomain -ErrorAction Stop
-    $targets = @{ DC = [string]$domain.DomainControllersContainer; Server = [string]$domain.DistinguishedName }
-    if (-not $targets.DC) { throw 'Could not determine the Domain Controllers OU.' }
-    $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
-    $names = @{ DC = [string]$source.Policies['DC'].Name; Server = [string]$source.Policies['Server'].Name }
-    $preState = Get-CcdcAuditGpoPreState -Names $names -Targets $targets
-    $null = Write-CcdcAuditRollbackManifest -Path $BackupPath -PreState $preState -Targets $targets -Phase 'Planned'
-    return [pscustomobject]@{ RollbackManifest = (Join-Path $BackupPath $script:CcdcAuditRollbackManifestName) }
 }
 
 function Test-CcdcAdvancedAuditGpoSource {
@@ -358,7 +257,7 @@ function Test-CcdcAdvancedAuditGpoSource {
 function Invoke-CcdcAdvancedAuditGpoLink {
     # Core logic; returns a result object. Validates the source and deployment parameters before changing anything.
     [CmdletBinding()]
-    param([string]$DraftPath, [hashtable]$DeploymentParameter = @{}, [string]$RollbackPath)
+    param([string]$DraftPath, [hashtable]$DeploymentParameter = @{})
     foreach ($m in 'ActiveDirectory', 'GroupPolicy') { if (-not (Get-Module -Name $m)) { Import-Module $m -ErrorAction Stop } }
     $pre = Test-CcdcAdvancedAuditGpoSource -DraftPath $DraftPath -DeploymentParameter $DeploymentParameter
     $spec = $pre.Spec; $source = $pre.Source; $expected = $pre.Expected
@@ -374,33 +273,14 @@ function Invoke-CcdcAdvancedAuditGpoLink {
         $def = @($spec.DeploymentParameters | Where-Object { $_.Name -eq $k })
         $splat[$k] = if ($def.Count -eq 1 -and $def[0].Type -eq 'Flag') { $true } else { $DeploymentParameter[$k] }
     }
-    # Pre-existence capture (read only) before the first Import-GPO or filter creation; persisted next to the GPO backup.
-    $names = @{ DC = [string]$source.Policies['DC'].Name; Server = [string]$source.Policies['Server'].Name }
-    $manifestFile = $null; $originalManifest = $null
-    if ($RollbackPath) {
-        if (-not (Test-Path -LiteralPath $RollbackPath -PathType Container)) { throw "Rollback path '$RollbackPath' does not exist; run Backup-DomainGpos first and pass its folder." }
-        $existingManifest = Join-Path $RollbackPath $script:CcdcAuditRollbackManifestName
-        if (Test-Path -LiteralPath $existingManifest) {
-            $hashProblem = Test-CcdcFileHashSidecar -File $existingManifest
-            if ($hashProblem) { throw "Existing rollback manifest is not trusted: $hashProblem" }
-            $originalManifest = Read-CcdcJsonFile -File $existingManifest
-            if ([string]$originalManifest.Phase -ne 'Planned') { throw "A rollback manifest already exists in '$RollbackPath'. It holds the original pre-run state and is never overwritten; run Backup-DomainGpos again for a new backup folder." }
-            $preState = [pscustomobject]@{ Policies = @($originalManifest.Policies); WmiFilter = $originalManifest.WmiFilter }
-            $targets = @{ DC = [string]$originalManifest.Targets.DC; Server = [string]$originalManifest.Targets.Server }
-        } else {
-            $preState = Get-CcdcAuditGpoPreState -Names $names -Targets $targets
-        }
-    }
-    if ($RollbackPath -and -not $originalManifest) { $manifestFile = Write-CcdcAuditRollbackManifest -Path $RollbackPath -PreState $preState -Targets $targets -Phase 'Planned' }
-    elseif ($RollbackPath) { $manifestFile = $existingManifest }
-    $result = [pscustomobject]@{ Policies = @(); WmiFilterId = $null; Pending = @(); PreState = $preState; RollbackManifest = $manifestFile }
+    $result = [pscustomobject]@{ Policies = @(); WmiFilterCleared = $false; Pending = @() }
     $policies = New-Object System.Collections.ArrayList
     $pending = @{}
     foreach ($key in 'DC', 'Server') {
         $name = $source.Policies[$key].Name
         $gpo = Import-CcdcGpo -Name $name -BackupRoot $source.Root
         Test-CcdcAuditGpoImported -Gpo $gpo -Expected $expected[$key]
-        if ($key -eq 'Server') { $result.WmiFilterId = Set-CcdcAuditGpoWmiFilter -GpoName $gpo.DisplayName }
+        if ($key -eq 'Server') { $result.WmiFilterCleared = Clear-CcdcAuditGpoWmiFilter -GpoName $gpo.DisplayName }
         Add-CcdcGpoLink -Name $gpo.DisplayName -Target $targets[$key]
         Assert-CcdcAuditGpoAuthenticatedUsersRead -GpoName $gpo.DisplayName
         if ($DeploymentParameter.Count -gt 0) {
@@ -414,10 +294,6 @@ function Invoke-CcdcAdvancedAuditGpoLink {
     }
     $result.Policies = @($policies)
     $result.Pending = @($pending.Keys | Sort-Object)
-    if ($manifestFile) {
-        $applied = [pscustomobject]@{ WmiFilterId = $result.WmiFilterId; Policies = @($result.Policies | ForEach-Object { [pscustomobject]@{ Key = $_.Key; Id = ([string]$_.Id).Trim('{', '}'); LinkedTo = $_.LinkedTo } }) }
-        $null = Write-CcdcAuditRollbackManifest -Path $RollbackPath -PreState $preState -Targets $targets -Phase 'Applied' -Applied $applied -Original $originalManifest
-    }
     return $result
 }
 
@@ -435,8 +311,6 @@ function Link-DomainAdvancedAuditGpos {
         [string]$SysmonConfigSha256,
         [switch]$SysmonManageExisting,
         [hashtable]$DeploymentParameter,
-        # Folder returned by Backup-DomainGpos. When given, the pre-run existence state is saved there (AuditGpoRollback.json) before any change.
-        [string]$RollbackPath,
         # Pre-flight only: validate the backup source and deployment parameters (read only), change nothing, return a summary.
         [switch]$ValidateOnly,
         [object]$State = $null
@@ -462,7 +336,7 @@ function Link-DomainAdvancedAuditGpos {
 
     $holder = @{}
     Invoke-HardeningOperation -State $State -OperationName 'Link Domain Advanced Auditing GPOs' -ScriptBlock {
-        $holder.Result = Invoke-CcdcAdvancedAuditGpoLink -DraftPath $DraftPath -DeploymentParameter $supplied -RollbackPath $RollbackPath
+        $holder.Result = Invoke-CcdcAdvancedAuditGpoLink -DraftPath $DraftPath -DeploymentParameter $supplied
         foreach ($p in $holder.Result.Policies) {
             Write-Status -Level Success "Imported and linked '$($p.Name)' at $($p.LinkedTo)" `
                 -LogMessage "Imported advanced auditing GPO '$($p.Name)' (backup $($p.BackupId)) and linked at '$($p.LinkedTo)'" -State $State
@@ -474,25 +348,34 @@ function Link-DomainAdvancedAuditGpos {
     return $holder.Result
 }
 
-function Test-CcdcAuditPreparationReady {
-    # Returns $null when the rollback manifest was written, otherwise the reason it was not. Read only.
-    [CmdletBinding()]
-    param([string]$BackupPath, $Preparation)
-    if (-not $Preparation) { return 'audit preparation returned no result' }
-    $manifest = Join-Path $BackupPath $script:CcdcAuditRollbackManifestName
-    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return "the rollback manifest '$manifest' was not written" }
-    return $null
+function Remove-CcdcLegacyDomainAuditGpo {
+    # Plain deletion of the superseded 'CCDC v1 Domain Audit' GPO (links in the domain go with it). Absent is a no-op. Matched by
+    # exact name only; no other GPO is touched. Supports -WhatIf.
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$GpoName = 'CCDC v1 Domain Audit', [object]$State = $null)
+    if (-not $State) { $State = Resolve-HardeningState -State $State }
+    foreach ($m in 'ActiveDirectory', 'GroupPolicy') { if (-not (Get-Module -Name $m)) { Import-Module $m -ErrorAction Stop } }
+    $gpo = Find-CcdcGpoByName -Name $GpoName
+    if (-not $gpo) {
+        return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $null; Action = 'Absent' }
+    }
+    $gpoId = ([string]$gpo.Id).Trim('{', '}')
+    if (-not $PSCmdlet.ShouldProcess("$GpoName ($gpoId)", 'Delete the legacy audit GPO')) {
+        return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $gpoId; Action = 'WhatIf' }
+    }
+    Remove-GPO -Name $GpoName -ErrorAction Stop | Out-Null
+    Write-Status -Level Success "Deleted legacy audit GPO '$GpoName' ($gpoId); the pre-hardening backup holds a copy." -State $State
+    return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $gpoId; Action = 'Deleted' }
 }
 
 function Invoke-CcdcDomainAuditDeployment {
-    # Safe early-audit stage of Invoke-DomainHardening. Order: pre-flight validation (read only) -> legacy migration -> link.
-    # Callers have already run Backup-DomainGpos and the audit rollback preparation. Every failure is reported and, once migration has
-    # started, the policy side is rolled back from the saved transaction state (legacy links restored, new GPOs removed).
-    # Returns @{ Status; Applied; RolledBack; Errors; Link }. Never throws.
+    # Early-audit stage of Invoke-DomainHardening. Order: pre-flight validation (read only) -> import/link the new GPOs -> delete the
+    # legacy 'CCDC v1 Domain Audit' GPO (only after the new ones are linked, so auditing never lapses).
+    # Callers have already run Backup-DomainGpos. Nothing is rolled back automatically: to undo, unlink or delete the GPO(s).
+    # Returns @{ Status; Applied; Errors; Link; LegacyDelete }. Never throws.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$BackupPath,
-        $Preparation,
         [string]$DraftPath,
         [hashtable]$DeploymentParameter,
         [string]$TranscriptionOutputDirectory,
@@ -507,7 +390,7 @@ function Invoke-CcdcDomainAuditDeployment {
         [object]$State = $null
     )
     if (-not $State) { $State = Resolve-HardeningState -State $State }
-    $r = [pscustomobject]@{ Status = 'NotRun'; Applied = $false; RolledBack = $false; Errors = @(); Link = $null }
+    $r = [pscustomobject]@{ Status = 'NotRun'; Applied = $false; Errors = @(); Link = $null; LegacyDelete = $null }
     $fail = {
         param([string]$Status, [string]$Message)
         $r.Status = $Status; $r.Errors = @($r.Errors) + $Message
@@ -525,50 +408,31 @@ function Invoke-CcdcDomainAuditDeployment {
     }
     if ($SysmonManageExisting) { $inputs.SysmonManageExisting = $true }
 
-    $notReady = Test-CcdcAuditPreparationReady -BackupPath $BackupPath -Preparation $Preparation
-    if ($notReady) {
-        & $fail 'SkippedNotReady' "skipped; legacy audit links were not touched because the backup is not rollback-ready ($notReady)."
-        return $r
-    }
     try { $null = Link-DomainAdvancedAuditGpos -ValidateOnly @inputs -State $State }
     catch {
         & $fail 'SkippedInvalidSource' "skipped before any change; the audit backup source or deployment parameters are invalid: $($_.Exception.Message)"
         return $r
     }
 
-    $holder = @{}
-    $migrationProblem = $null
-    Invoke-HardeningOperation -State $State -OperationName 'Migrate Legacy Domain Audit GPO' -ScriptBlock {
-        $holder.Migration = Invoke-DomainAuditGpoMigration -BackupPath $BackupPath -State $State
-    }
-    $m = $holder.Migration
-    if (-not $m) { $migrationProblem = 'legacy migration failed or returned no result' }
-    elseif (-not $m.Success) { $migrationProblem = "legacy migration reported failure (action '$($m.Action)')" }
-    $linkProblem = $null
-    if (-not $migrationProblem) {
-        $linkResult = Link-DomainAdvancedAuditGpos -RollbackPath $BackupPath @inputs -State $State
-        $r.Link = $linkResult
-        $keys = @(@($linkResult.Policies) | ForEach-Object { [string]$_.Key })
-        if (-not $linkResult) { $linkProblem = 'import/link failed or returned no result' }
-        elseif ($keys -notcontains 'DC' -or $keys -notcontains 'Server') { $linkProblem = "import/link result is incomplete (policies: $($keys -join ', '))" }
-    }
-    $problem = if ($migrationProblem) { $migrationProblem } else { $linkProblem }
-    if (-not $problem) {
-        $r.Status = 'Applied'; $r.Applied = $true
+    $linkResult = $null
+    try { $linkResult = Link-DomainAdvancedAuditGpos @inputs -State $State }
+    catch {
+        & $fail 'LinkFailed' "import/link failed: $($_.Exception.Message). Nothing is rolled back automatically; unlink or delete the new GPOs ('CCDC Domain Advanced Auditing - ...') if needed. The legacy audit GPO was not touched."
         return $r
     }
+    $r.Link = $linkResult
+    $keys = @(@($linkResult.Policies) | ForEach-Object { [string]$_.Key })
+    if (-not $linkResult) { & $fail 'LinkFailed' 'import/link returned no result; the legacy audit GPO was not touched.'; return $r }
+    if ($keys -notcontains 'DC' -or $keys -notcontains 'Server') {
+        & $fail 'LinkFailed' "import/link result is incomplete (policies: $($keys -join ', ')); the legacy audit GPO was not touched."
+        return $r
+    }
+    $r.Status = 'Applied'; $r.Applied = $true
 
-    & $fail $(if ($migrationProblem) { 'MigrationFailed' } else { 'LinkFailed' }) "$problem; restoring the legacy audit links and removing anything this run created."
-    try {
-        $rb = Restore-DomainAuditGpos -BackupPath $BackupPath -State $State
-        if ($rb -and $rb.Success) {
-            $r.RolledBack = $true
-            Write-Status -Level Info 'Policy-side rollback complete. Settings an endpoint already applied from the new policy are not rolled back by this module.' -State $State
-        } else {
-            & $fail $r.Status "policy-side rollback did not complete cleanly: $(@($rb.Errors) -join '; '). Run Restore-DomainAuditGpos -BackupPath '$BackupPath' manually."
-        }
-    } catch {
-        & $fail $r.Status "policy-side rollback failed: $($_.Exception.Message). Run Restore-DomainAuditGpos -BackupPath '$BackupPath' manually."
+    try { $r.LegacyDelete = Remove-CcdcLegacyDomainAuditGpo -State $State }
+    catch {
+        $r.Status = 'AppliedLegacyNotDeleted'
+        & $fail $r.Status "the new audit GPOs are linked, but deleting 'CCDC v1 Domain Audit' failed: $($_.Exception.Message). Delete it by hand."
     }
     return $r
 }

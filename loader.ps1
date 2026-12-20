@@ -31,15 +31,20 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$ModuleZipUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/WindowsHardening.zip',
+    [string]$ModuleZipUri,
     [string]$Destination = (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
-    [string]$LocalPolicyZipUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/LocalPolicy.zip',
+    [string]$LocalPolicyZipUri,
     [string]$LocalPolicyPath = (Join-Path $Destination 'LocalPolicy.zip'),
     [switch]$SkipLocalPolicy
 )
 
 # Run in a child scope so helper variables do not leak into the caller when piped to iex.
 & {
+    # Download base URL. Only here and in WindowsHardening/Data/Distribution.psd1 (tests keep the two equal).
+    $CcdcBaseUrl = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main'
+    if (-not $ModuleZipUri) { $ModuleZipUri = "$CcdcBaseUrl/WindowsHardening.zip" }
+    if (-not $LocalPolicyZipUri) { $LocalPolicyZipUri = "$CcdcBaseUrl/LocalPolicy.zip" }
+
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {

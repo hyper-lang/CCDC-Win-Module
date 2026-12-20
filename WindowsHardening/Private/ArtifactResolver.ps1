@@ -4,7 +4,20 @@
 # dependencies: loader.ps1 dot-sources it from a local repo copy.
 
 $script:CcdcArtifactStaleAfterDays = 14
-$script:CcdcLocalPolicyBundleUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/LocalPolicy.zip'
+
+# The download base URL lives in Data/Distribution.psd1 (and loader.ps1, which runs before the module exists).
+# This file is also dot-sourced by loader.ps1 from a local repo copy, so it reads the data file relative to itself.
+function Get-CcdcBaseUrl {
+    [CmdletBinding()]
+    param()
+    $dataFile = Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'Data/Distribution.psd1'
+    $url = [string](Import-PowerShellDataFile -LiteralPath $dataFile).CcdcBaseUrl
+    if (-not $url) { throw "CcdcBaseUrl is missing from $dataFile" }
+    return $url.TrimEnd('/')
+}
+
+$script:CcdcBaseUrl = Get-CcdcBaseUrl
+$script:CcdcLocalPolicyBundleUri = "$script:CcdcBaseUrl/LocalPolicy.zip"
 
 function Write-CcdcArtifactMessage {
     [CmdletBinding()]

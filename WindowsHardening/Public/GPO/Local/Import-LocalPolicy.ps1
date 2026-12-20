@@ -162,28 +162,3 @@ function Import-LocalPolicy {
         if (-not $keepWork -and (Test-Path -LiteralPath $work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
-
-# Fixture-only seam: seven-column auditpol /restore import. Production auditing
-# stays held (Import-LocalPolicy rejects AuditPolicy and never calls this).
-# It exists so the auditpol boundary and CSV contract have fake-boundary
-# coverage ahead of the audit work.
-function Invoke-LocalAuditPolFixtureImport {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)][string]$CsvText,
-        [Parameter(Mandatory = $true)][string]$WorkPath,
-        [string]$AuditpolPath = 'auditpol.exe'
-    )
-    $first = ($CsvText -split "\r?\n")[0]
-    if ($first -cne 'Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value') {
-        throw 'auditpol import requires the seven-column header ending in Setting Value.'
-    }
-    foreach ($line in @(($CsvText -split "\r?\n") | Select-Object -Skip 1 | Where-Object { $_ })) {
-        if (@([regex]::Matches($line, '"(?:[^"]|"")*"')).Count -ne 7) { throw "auditpol import row is not seven quoted columns: $line" }
-    }
-    $file = Join-Path $WorkPath 'audit.csv'
-    [IO.File]::WriteAllBytes($file, [Text.UTF8Encoding]::new($false).GetBytes($CsvText))
-    $r = Invoke-LocalImportNative -Label 'auditpol /restore' -ExecutablePath $AuditpolPath -ArgumentList @('/restore', "/file:$file")
-    if ($r.Status -ne 'Succeeded') { throw (New-LocalImportException -Message ('Audit import failed: ' + (Format-LocalImportNativeResult -Label $r.Label -Result $r)) -Results @($r)) }
-    return $r
-}

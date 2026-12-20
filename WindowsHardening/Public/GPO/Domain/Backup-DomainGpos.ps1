@@ -26,16 +26,12 @@
 function Backup-DomainGpos {
     <#
     .SYNOPSIS
-        Backs up all current domain GPOs and records where they are linked.
+        Backs up all current domain GPOs and records where they are linked (read-only safety copy).
     .DESCRIPTION
-        Creates a timestamped Group Policy backup before Invoke-DomainHardening
-        changes or links GPOs. The GPO backup can be used with Restore-GPO. A JSON
-        inventory records GPO links, order, enabled state, and enforcement for
-        the domain root and every OU, plus the backup id of every GPO and a SHA-256
-        sidecar (DomainGpoLinks.json.sha256). If the link inventory is incomplete
-        the manifest is still written but the function throws: an incomplete
-        inventory is a recoverability failure that callers must gate on before
-        changing any GPO state. Restore-DomainAuditGpos consumes these files.
+        Creates a timestamped Group Policy backup (Backup-GPO -All) before Invoke-DomainHardening
+        changes or links GPOs, plus DomainGpoLinks.json, a read-only record of GPO links, order,
+        enabled state and enforcement for the domain root and every OU. It is a plain safety copy:
+        nothing in this module restores from it. Use Restore-GPO or Import-GPO by hand if needed.
     .PARAMETER Path
         Parent directory for the timestamped backup folder. Defaults to the
         current hardening log directory.
@@ -76,51 +72,13 @@ function Backup-DomainGpos {
         Write-Status -Level Success "Backed up $($backedUpGpos.Count) domain GPO(s) to $backupPath" -State $State
     }
 
-    # Backup-GPO saves policy settings, but GPO link placement and link options are domain/OU properties. Capture them
-    # separately to support rollback. An incomplete inventory is a recoverability failure: the manifest is still written
-    # (LinkInventoryComplete = false, with the errors) and the function THROWS, so Invoke-DomainHardening treats the backup as
-    # unusable and does not mutate any audit/GPO state (its GPO block already catches this and skips GPO linking).
+    # Reference copy of where every GPO is linked (domain root and every OU). Read only; nothing consumes it automatically.
+    # An incomplete inventory is reported as a warning and never stops the run.
     $domain = Get-ADDomain -ErrorAction Stop
     $inventory = Get-CcdcDomainGpoLinkInventory -DomainDn ([string]$domain.DistinguishedName)
     $gpoRecords = @($backedUpGpos | ForEach-Object {
         [PSCustomObject]@{ GpoId = ([string]$_.GpoId).Trim('{', '}'); DisplayName = [string]$_.DisplayName; BackupId = ([string]$_.Id).Trim('{', '}') }
     })
-    # Task-15 migration audit trail: Backup-GPO preserves policy settings; capture the legacy GPO's
-    # security ownership, status and WMI-filter reference beside its link placement for an explicit inventory.
-    $legacyAudit = $null
-    $legacyBackup = @($gpoRecords | Where-Object { $_.DisplayName -eq 'CCDC v1 Domain Audit' })
-    if ($legacyBackup.Count -eq 1) {
-        $legacyGpo = Get-GPO -Name 'CCDC v1 Domain Audit' -ErrorAction Stop
-        $legacyDn = "CN={$(([string]$legacyGpo.Id).Trim('{', '}'))},CN=Policies,CN=System,$($domain.DistinguishedName)"
-        $legacyAdObject = Get-ADObject -Identity $legacyDn -Properties gPCWQLFilter -ErrorAction Stop
-        $filterReference = [string]$legacyAdObject.gPCWQLFilter
-        $filterObjects = @()
-        $filterStatus = if ($filterReference) { 'InvalidReference' } else { 'NotConfigured' }
-        if ($filterReference -match '\{(?<filterId>[0-9A-Fa-f-]{36})\}') {
-            $filterId = $Matches['filterId']
-            $somContainer = "CN=SOM,CN=WMIPolicy,CN=System,$($domain.DistinguishedName)"
-            $filterObjects = @(Get-ADObject -SearchBase $somContainer -SearchScope OneLevel -LDAPFilter '(objectClass=msWMI-Som)' `
-                -Properties 'msWMI-Name', 'msWMI-Parm1', 'msWMI-Parm2', 'msWMI-ID' -ErrorAction Stop |
-                Where-Object { ([string]$_.'msWMI-ID' -replace '[{}]', '') -ieq $filterId })
-            if ($filterObjects.Count -eq 1) { $filterStatus = 'Inventoried' }
-            elseif ($filterObjects.Count -eq 0) { $filterStatus = 'Missing' }
-            else { $filterStatus = 'Ambiguous' }
-        }
-        $legacyPermissions = @(Get-GPPermission -Name 'CCDC v1 Domain Audit' -All -ErrorAction Stop | ForEach-Object {
-            [PSCustomObject]@{ Name = [string]$_.Trustee.Name; SidType = [string]$_.Trustee.SidType; Permission = [string]$_.Permission }
-        })
-        $legacyAudit = [PSCustomObject]@{
-            GpoId = ([string]$legacyGpo.Id).Trim('{', '}'); BackupId = $legacyBackup[0].BackupId
-            DisplayName = [string]$legacyGpo.DisplayName; GpoStatus = [string]$legacyGpo.GpoStatus
-            WmiFilterReference = $filterReference; WmiFilterStatus = $filterStatus; WmiFilterMatchCount = $filterObjects.Count; Permissions = $legacyPermissions
-            WmiFilter = if ($filterObjects.Count -eq 1) { [PSCustomObject]@{
-                Name = [string]$filterObjects[0].'msWMI-Name'; Id = [string]$filterObjects[0].'msWMI-ID'
-                Parm1 = [string]$filterObjects[0].'msWMI-Parm1'; Parm2 = [string]$filterObjects[0].'msWMI-Parm2'
-            } } else { $null }
-        }
-    } elseif ($legacyBackup.Count -gt 1) {
-        throw 'The legacy audit GPO appears more than once in the backup inventory; refusing an ambiguous migration backup.'
-    }
     $manifest = [PSCustomObject]@{
         SchemaVersion         = 1
         Created               = (Get-Date).ToString('o')
@@ -129,7 +87,6 @@ function Backup-DomainGpos {
         BackupPath            = $backupPath
         GpoCount              = $backedUpGpos.Count
         Gpos                  = $gpoRecords
-        LegacyAuditGpo        = $legacyAudit
         LinkInventoryComplete = [bool]$inventory.Complete
         LinkInventoryErrors   = @($inventory.Errors)
         GpoLinks              = @($inventory.Links)
@@ -137,14 +94,11 @@ function Backup-DomainGpos {
     $linksFile = Join-Path $backupPath 'DomainGpoLinks.json'
     try {
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $linksFile -Encoding UTF8 -ErrorAction Stop
-        (Get-FileHash -LiteralPath $linksFile -Algorithm SHA256 -ErrorAction Stop).Hash | Set-Content -LiteralPath "$linksFile.sha256" -Encoding ASCII -ErrorAction Stop
+        if ($inventory.Complete) { Write-Status -Level Success "Saved domain GPO link inventory to $linksFile" -State $State }
+        else { Write-Status -Level Warning "The GPO link inventory is incomplete (saved to $linksFile): $(@($inventory.Errors) -join '; ')" -State $State }
     } catch {
-        throw "Could not save the GPO link inventory to '$linksFile'; rollback would not be possible: $($_.Exception.Message)"
+        Write-Status -Level Warning "Could not save the GPO link inventory to '$linksFile': $($_.Exception.Message)" -State $State
     }
-    if (-not $inventory.Complete) {
-        throw "The GPO link inventory is incomplete, so link placement could not be backed up and rollback would not be possible (GPO contents are backed up in $backupPath): $(@($inventory.Errors) -join '; ')"
-    }
-    Write-Status -Level Success "Saved domain GPO link inventory to $linksFile" -State $State
 
     return $backupPath
 }

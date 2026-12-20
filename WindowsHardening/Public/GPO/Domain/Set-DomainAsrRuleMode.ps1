@@ -12,8 +12,8 @@ function Set-DomainAsrRuleMode {
         Setting Block requires -AuditReviewed: review 1121/1122 evidence from a real hardening
         run first (Get-DomainAsrAuditEvent; see ASR-COVERAGE.md 'Flip audit-first rules to Block').
 
-        Reverse a flip with -Mode Audit (no -AuditReviewed needed). Undo-DomainAsrGpo restores
-        the pre-hardening GPO state. Clients pick the change up at the next group policy refresh.
+        Reverse a flip with -Mode Audit (no -AuditReviewed needed). To back the GPO out,
+        unlink or delete it. Clients pick the change up at the next group policy refresh.
     .PARAMETER Rule
         Rule GUID or exact spec Name.
     .PARAMETER Mode
@@ -59,6 +59,6 @@ function Set-DomainAsrRuleMode {
             throw "Read-back mismatch for $($r.Guid) in '$gpoName': expected '$value' but found '$actual'."
         }
         Write-Status -Level Success -Tag ASR "$($r.Name) ($($r.Guid)) set to $Mode in '$gpoName' (verified). Clients apply at next group policy refresh." -State $State
-        Write-Status -Level Info -Tag ASR "Reverse with: Set-DomainAsrRuleMode -Rule $($r.Guid) -Mode Audit. Undo-DomainAsrGpo restores the pre-hardening GPO state." -State $State
+        Write-Status -Level Info -Tag ASR "Reverse with: Set-DomainAsrRuleMode -Rule $($r.Guid) -Mode Audit. To back the GPO out, unlink or delete it." -State $State
     }
 }

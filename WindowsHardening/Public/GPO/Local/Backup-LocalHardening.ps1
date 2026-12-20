@@ -2,8 +2,7 @@
 # Backup consumes the filtered Select-LocalSection result. -Sections remains an
 # internal compatibility input for focused boundary fixtures.
 # New-LocalHardeningBackup must be called OUTSIDE Invoke-HardeningOperation (which swallows
-# exceptions). Invoke-LocalBackupGatedRun is the minimal consumer: it captures once, outside any
-# wrapper, then hands the same capture token to every later step. Full runner wiring is task 13.
+# exceptions).
 
 function Get-LocalBackupRegistryRoot {
     param([string]$PolicyRoot)
@@ -170,29 +169,4 @@ function New-LocalHardeningBackup {
         $null = Get-Content -LiteralPath (Join-Path $folder 'SectionArtifacts.json') -Raw | ConvertFrom-Json -ErrorAction Stop
         return [pscustomobject]@{ Path=$folder; CapturedAt=[datetime]::UtcNow; StatePath=(Join-Path $folder 'RegistryState.json'); IndexPath=(Join-Path $folder 'SectionArtifacts.json') }
     } catch { throw "Local hardening pre-mutation backup failed in '$folder': $($_.Exception.Message) [$($_.ScriptStackTrace)]" }
-}
-
-
-function Invoke-LocalBackupGatedRun {
-    # Minimal consumer: capture once (outside any exception-swallowing wrapper), then give the
-    # same token to every step. A capture failure propagates and no step runs.
-    [CmdletBinding()]
-    param(
-        [object[]]$Sections,
-        $Selection,
-        [string]$CatalogPath,
-        [Parameter(Mandatory=$true)][string]$BackupRoot,
-        [Parameter(Mandatory=$true)][string]$LgpoPath,
-        [Parameter(Mandatory=$true)][scriptblock[]]$Step,
-        [scriptblock]$StepRunner,
-        [hashtable]$BackupParameter = @{}
-    )
-    $captureParams = @{} + $BackupParameter
-    if ($null -ne $Selection) { $captureParams.Selection = $Selection }
-    elseif ($null -ne $Sections) { $captureParams.Sections = $Sections }
-    if ($CatalogPath) { $captureParams.CatalogPath = $CatalogPath }
-    $capture = New-LocalHardeningBackup -BackupRoot $BackupRoot -LgpoPath $LgpoPath @captureParams
-    if (-not $StepRunner) { $StepRunner = { param($block,$token) & $block $token } }
-    foreach ($s in $Step) { & $StepRunner $s $capture }
-    return $capture
 }

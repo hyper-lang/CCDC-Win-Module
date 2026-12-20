@@ -5,7 +5,7 @@
 #
 # Not a journal, not ownership tracking: the backup folder is the only input, the operator
 # names the sections, and the current catalog is never read. Capture validation lives in
-# Private/LocalHardening/Restore-LocalSectionCapture.ps1 and runs before any mutation.
+# Public/GPO/Local/Restore-LocalSectionCapture.ps1 and runs before any mutation.
 # It deliberately avoids Initialize-System/Initialize-Context (they download data files);
 # LGPO is resolved with Install-LGPO -NoDownload only.
 #

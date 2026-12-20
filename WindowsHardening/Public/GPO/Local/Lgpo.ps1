@@ -286,7 +286,7 @@ function Install-LGPO {
 
     $cacheDirectory = Get-LGPOCacheDirectory -CachePath $CachePath
     $cacheExecutable = Join-Path $cacheDirectory 'LGPO.exe'
-    $operatorExecutable = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'LGPO.exe'
+    $operatorExecutable = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))) 'LGPO.exe'
     # Cache and package directory permissions are operator-managed. The module
     # binds each successful validation to bytes and rechecks immediately before
     # execution; a replacement in the final check-to-launch interval remains possible.

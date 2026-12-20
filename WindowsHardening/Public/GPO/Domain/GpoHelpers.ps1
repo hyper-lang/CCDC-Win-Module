@@ -9,8 +9,8 @@ if ($PSScriptRoot) {
 
 $script:CcdcGpoDraftUri = ''
 $script:CcdcGpoRunState = $null
-$script:CcdcCoreGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Core.zip'
-$script:CcdcAdditionalGpoArchiveUri = 'https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Additional.zip'
+$script:CcdcCoreGpoArchiveUri = "$script:CcdcBaseUrl/GPO-Core.zip"
+$script:CcdcAdditionalGpoArchiveUri = "$script:CcdcBaseUrl/GPO-Additional.zip"
 
 $script:CcdcGpoDraftAliases = @{
     'DC Allow AD' = 'CCDC v1 Domain Controller Baseline'
@@ -22,7 +22,7 @@ $script:CcdcGpoDraftAliases = @{
     'Mail Servers Firewall Policy' = 'CCDC v1 Mail Firewall Role'
 }
 $script:CcdcCoreDraftGpos = @(
-    'CCDC v1 Defender Baseline', 'CCDC v1 Domain Audit', 'CCDC v1 Domain Common Baseline'
+    'CCDC v1 Defender Baseline', 'CCDC v1 Domain Common Baseline'
     'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline'
     'CCDC v1 FTP Access', 'CCDC v1 GPO Update Interval', 'CCDC v1 Mail Firewall Role'
     'CCDC v1 MSSQL Role', 'CCDC v1 RDP Access', 'CCDC v1 SMB Access'
@@ -389,44 +389,6 @@ function Get-CcdcGpoRpcAddress {
         $parsedAddress.ToString()
     }
     $addresses | Sort-Object -Unique
-}
-
-function Resolve-CcdcGpoDraftBackupRoot {
-    [CmdletBinding()]
-    param([string]$DraftPath)
-
-    $candidates = @()
-    if ($DraftPath) {
-        $candidates += $DraftPath
-    } else {
-        $moduleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
-        $repoDraft = Join-Path (Split-Path -Path $moduleRoot -Parent) 'gpo-v1\expanded-draft-package'
-        $candidates += $repoDraft
-        $candidates += 'C:\GPO-v1\expanded-draft-package'
-    }
-
-    foreach ($candidate in $candidates) {
-        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { continue }
-        $possibleRoots = @(
-            (Join-Path $candidate 'Backups')
-            $candidate
-        )
-        foreach ($possibleRoot in $possibleRoots) {
-            if (-not (Test-Path -LiteralPath $possibleRoot -PathType Container)) { continue }
-            foreach ($backupFolder in Get-ChildItem -LiteralPath $possibleRoot -Directory -ErrorAction Ignore | Where-Object Name -Like '{*}') {
-                $backupXml = Join-Path $backupFolder.FullName 'Backup.xml'
-                if (-not (Test-Path -LiteralPath $backupXml -PathType Leaf)) { continue }
-                try { [xml]$metadata = Get-Content -LiteralPath $backupXml -Raw -ErrorAction Stop } catch { continue }
-                $metadataName = $metadata.SelectSingleNode("//*[local-name()='DisplayName']")
-                if ($metadataName -and $metadataName.InnerText -eq 'CCDC v1 Web Browsing Outbound') { return $possibleRoot }
-            }
-        }
-    }
-
-    if ($DraftPath) {
-        throw "Draft GPO backup 'CCDC v1 Web Browsing Outbound' was not found under '$DraftPath'. Pass the expanded gpo-v1 package folder or its Backups folder."
-    }
-    throw "Draft GPO backup 'CCDC v1 Web Browsing Outbound' was not found. Pass -GpoDraftPath with the expanded gpo-v1 package folder or its Backups folder."
 }
 
 function Set-CcdcGpoSecurityFilter {

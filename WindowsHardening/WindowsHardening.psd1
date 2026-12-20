@@ -17,10 +17,10 @@
 
         # -- Public/GPO/Local/ ---------------------------------------------------
         'Test-LocalHardening'
+        'Restore-LocalHardeningSection'
 
         # -- Public/Backups/ --------------------------------------------------
         'New-HardeningVssSnapshot'
-        'Restore-LocalHardeningSection'
 
         # -- Public/GPO/Domain/ -----------------------------------------------------
         'Backup-DomainGpos'
@@ -29,12 +29,8 @@
         'Link-DomainSplunkOutboundGpo'
         'Link-DomainGpoUpdateInterval'
         'Link-DomainGoodGpo'
-        'Link-DomainAuditGpo'
-        'Invoke-DomainAuditGpoMigration'
         'Link-DomainAdvancedAuditGpos'
-        'Restore-DomainAuditGpos'
         'Link-DomainAsrGpo'
-        'Undo-DomainAsrGpo'
         'Set-DomainAsrRuleMode'
         'Get-DomainAsrAuditEvent'
         'Link-ServerRoleGpo'
@@ -64,14 +60,12 @@
         'Mitigate-ZeroLogon'
         'Add-FirewallPort'
         'Get-FirewallPortOptions'
-        'Remove-RemoteManagement'
 
         # -- Public/Services/ ------------------------------------------------
         'Invoke-ServiceHardening'
         'Disable-UnusedNetworkProtocols'
         'Mitigate-EternalBlue'
         'Enable-Defender'
-        'Set-RestrictedExecutionPolicy'
         'Install-AppControl'
 
         # -- Public/TH-IR/ ----------------------------------------------------

@@ -143,34 +143,9 @@ function ConvertTo-LgpoSecurityTemplateText {
     return ($lines -join "`r`n") + "`r`n"
 }
 
-# AuditPolicy entries are forbidden by the shipping catalog validator. This
-# serializer exists only for golden fixtures and future native-format study.
-function ConvertTo-AuditPolFixtureCsv {
-    [CmdletBinding()]
-    param([object[]]$Entries)
-    if (@($Entries).Count -eq 0) { return '' }
-    $rows = @($Entries | Sort-Object { [string]$_.Subcategory }, { [string]$_.Id })
-    $seen = @{}
-    $lines = New-Object 'System.Collections.Generic.List[string]'
-    $lines.Add('Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value')
-    foreach ($e in $rows) {
-        $target = [string]$e.SubcategoryGuid
-        if ($seen.ContainsKey($target.ToLowerInvariant())) { throw "Conflicting audit policy target '$target'." }
-        $seen[$target.ToLowerInvariant()] = $true
-        $guid = [string]$e.SubcategoryGuid
-        if ($guid -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') { throw "Invalid audit subcategory GUID '$guid'." }
-        $settingValue = [string]$e.SettingValue
-        if ($settingValue -notmatch '^[0-3]$') { throw "Invalid audit numeric Setting Value '$settingValue'." }
-        $fields = @([string]$e.MachineName,[string]$e.PolicyTarget,[string]$e.Subcategory,$guid,[string]$e.InclusionSetting,[string]$e.ExclusionSetting,$settingValue)
-        $quoted = foreach ($f in $fields) { if ($f -match '[\x00-\x1f\x7f]') { throw 'Audit fixture value contains an unrepresentable control character.' }; '"' + ($f -replace '"','""') + '"' }
-        $lines.Add($quoted -join ',')
-    }
-    return ($lines -join "`r`n") + "`r`n"
-}
-
 function ConvertTo-LocalPolicyPayloadBytes {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$Text, [ValidateSet('Registry','SecurityTemplate','AuditFixture')][string]$Format='Registry')
+    param([Parameter(Mandatory=$true)][string]$Text, [ValidateSet('Registry','SecurityTemplate')][string]$Format='Registry')
     if ($Format -eq 'SecurityTemplate') { return ,([Text.UnicodeEncoding]::new($false,$true).GetPreamble() + [Text.UnicodeEncoding]::new($false,$true).GetBytes($Text)) }
     return ,([Text.UTF8Encoding]::new($false).GetBytes($Text))
 }
