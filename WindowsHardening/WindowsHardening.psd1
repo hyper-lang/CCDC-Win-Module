@@ -55,11 +55,12 @@
 
         # -- Public/Services/ ------------------------------------------------
         'Enable-Defender'
+        'Disable-LegacyRemoteTools'
+        'Disable-NetbiosOverTcpip'
         'Install-AppControl'
 
         # -- Public/TH-IR/ ----------------------------------------------------
         'Install-Splunk'
-        'Enable-AdvancedAuditing'
         'Install-SysInternals'
         'Install-Fibratus'
         'Install-NXLog'
@@ -68,7 +69,6 @@
         'Install-Edge'
 
         # -- Public/Patching/ ------------------------------------------------
-        'Install-EternalBluePatch'
 
         # -- Public/Messages/ - logging & prompts ----------------------------
         'Start-HardeningLog'

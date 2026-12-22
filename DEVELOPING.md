@@ -35,7 +35,7 @@ CCDC-Win-Module/
 └── WindowsHardening/
     ├── WindowsHardening.psd1  Manifest: version, and the explicit FunctionsToExport list
     ├── WindowsHardening.psm1  Root module: shared state, dot-sources every .ps1, detects the OS
-    ├── Data/                  FirewallProfiles.psd1, patchURLs.json, wordlist.txt (bundled; read at runtime)
+    ├── Data/                  FirewallProfiles.psd1, wordlist.txt (bundled; read at runtime)
     ├── Dev/                   Development-only functions and installers
     └── Public/
         ├── Invoke-WindowsHardening.ps1   Top-level entry point: the full run
@@ -43,8 +43,7 @@ CCDC-Win-Module/
         ├── Users/       User & credential steps
         ├── Network/     Firewall & remote access steps
         ├── Services/    SMB, protocols, execution policy
-        ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
-        ├── Patching/    Install-EternalBluePatch
+        ├── TH-IR/       Install-Splunk, Install-SysInternals, Install-Fibratus, Install-NXLog
         ├── Messages/    Output and prompts: Write-Status, Write-Banner, Read-Choice, Log.ps1, ...
         ├── Helpers/     Shared plumbing, one function per file, file named after the function
         └── Inject/      Install-Edge
@@ -324,9 +323,10 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
     ├── Select-LocalSection → Test-LocalHostPreflight → Install-LGPO   read-only resolution
     ├── New-LocalHardeningBackup        one-shot capture, outside Invoke-HardeningOperation
     ├── Set-AdministratorPassword / Remove-AdminUsers / Set-ZuluPassword / VSS   shared steps
-    ├── Set-FirewallConfiguration -GuardSsh -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first, outbound Block + allows, local rules ignored
+    ├── Set-FirewallConfiguration -GuardSsh -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first when chosen, no lockout proof, outbound Block + allows, local rules ignored
     │   (-ManagementPorts defaults to none: SSH 22, RDP 3389 and WinRM 5985/5986 are each a prompt/parameter choice with their own rule; none is forced open)
-    ├── remote-access prompt (031a)   asked at Local 4/9, after backup/VSS: selection, preflight and the backup use a SUPERSET selection
+    ├── profile + remote-access prompt (031a, 057)   ONE list at Local 4/11, after backup/VSS (Read-FirewallProfileChoice; SSH, RDP and WinRM are ordinary entries of the profile list; profiles are
+    │                                 handed on to Set-FirewallConfiguration, which then asks the additional ports): selection, preflight and the backup use a SUPERSET selection
     │                                 (RDP+WinRM close-down gates added); the answer narrows the selection before the firewall and import
     ├── Import-LocalPolicy              one bulk LGPO import per channel
     ├── Test-LocalHardening             read-only readback (Get-LocalEntryReadback)
@@ -346,7 +346,7 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 
 Policy-mode firewall runs also write `firewall-policy.json` (CCDC rule names plus profile values of the local GPO store) to the backup folder; the firewall restore removes CCDC rules that were not there and resets the profiles. Backups without it use the older `.wfw` import. `Restore-LocalIpv6` (Private/LocalHardening/Ipv6.ps1) puts back the saved `DisabledComponents` value but is not yet wired into section restore.
 
-`Restore-LocalHardeningSection -BackupPath <LocalHardening_timestamp folder> -Section <Id>[,<Id>] [-LgpoPath <path>] [-WhatIf]` copies
+`Restore-LocalHardeningSection -BackupPath <LocalHardening_timestamp folder> -Section <Id>[,<Id>] [-LgpoPath <path>] [-WhatIf] [-Force]` (ConfirmImpact Medium: no prompt by default; service definition values under `CurrentControlSet\Services\<name>` are never deleted, see `Test-LocalRestoreProtectedValue`) copies
 explicitly named sections back from a `New-LocalHardeningBackup` folder. It reads the captured section locators and prior state, not
 the current catalog. `-WhatIf` lists every value, stored policy record, template target, policy refresh and firewall import and changes
 nothing. The capture is validated before any change; a bad or incomplete capture fails loudly. LGPO is never downloaded here.
@@ -370,7 +370,7 @@ Limits:
   restored. Restored live values are not pinned: a later `gpupdate` or background refresh re-applies whatever stored policy exists then.
   Both sources are verified separately; a mismatch or unavailable readback is reported as a failure.
 - **Whole-firewall breadth.** A firewall section imports `firewall.wfw`, replacing the entire firewall policy, and is refused unless
-  a GPO would ignore local rules (`Assert-FirewallLocalRulesMergeable`). The restore puts back exactly what the backup captured; it never opens or verifies TCP 22 or any other port (SSH is a run-time choice).
+  a GPO would ignore local rules (`Assert-FirewallPolicyMergeable`). The restore puts back exactly what the backup captured; it never opens or verifies TCP 22 or any other port (SSH is a run-time choice).
 - **Not a journal.** There is no full-run Restore, ownership tracking or detection of later edits. Shared-step effects (account
   passwords and accounts, admin-group cleanup, VSS snapshots, Splunk, an LGPO acquired during the run) are not undone. Some settings
   need a service restart or reboot to take effect in either direction. Without a section restore, revert by hand (registry value,
@@ -401,7 +401,7 @@ and for `-RenderFromCatalog`.
 
 ### Local firewall catalog (`Data/FirewallProfiles.psd1`, `Private/FirewallProfiles.ps1`)
 
-The local firewall port catalog is one literal-only data file: `Baseline` (always allowed; entries carry a `Scope` of `All`, `DomainJoined`, `DC` or `Splunk`), `Management` (SSH 22, RDP 3389, WinRM 5985/5986: prompt-only, default none, never part of a profile), `Profiles` (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping) and `Labels` (a name for every port shown). No profile may contain a management port. The domain side does not read it (domain rules live in the GPO backups); a build-repo suite pins the catalog to those backups and lists every deliberate difference. Adding a profile is a data change only.
+The local firewall port catalog is one literal-only data file: `Baseline` (always allowed; entries carry a `Scope` of `All`, `DomainJoined`, `DC` or `Splunk`), `Profiles` (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping and the remote-management profiles SSH 22, RDP 3389, WinRM 5985/5986; those three carry `Remote = $true`, which only drives the RDP/WinRM close-down when not chosen (there is no SSH-assurance/lockout check any more); they are never pre-selected) and `Labels` (a name for every port shown). There is no separate management table and no other profile may contain a remote-management port. The domain side does not read it (domain rules live in the GPO backups); a build-repo suite pins the catalog to those backups and lists every deliberate difference. Adding a profile is a data change only.
 Read it only through the Private helpers (not exported): `Get-FirewallProfileCatalog [-Path] [-Refresh]`, `Get-FirewallProfileNames`, `Get-FirewallProfileInfo [-Name]` (Name/Label/Scored/Order), `Get-FirewallProfilePorts -Name <profile[]> [-Direction Inbound|Outbound|Both] [-IncludeOptional]`, `Get-FirewallBaselinePorts [-Scope ...] [-Direction ...]`, `Get-FirewallManagementPorts` and `Get-FirewallPortLabel -Port '<n>|<low-high>'` (`$null` when unlabelled). The port-row output shape is documented in the comment-based help of `Get-FirewallProfilePorts`. A missing or malformed file throws; there is no fallback.
 
 ### Artifact resolver and offline fallback (`Private/ArtifactResolver.ps1`)
@@ -409,7 +409,7 @@ Read it only through the Private helpers (not exported): `Get-FirewallProfileCat
 `Resolve-CcdcArtifact -Name <file> -DestinationPath <path> [-Uri <url>] [-RelativePath ...] [-LocalRoot ...] [-OfflineOnly] [-StaleAfterDays 14] [-State]` is the only
 place that downloads GPO/bundle/loader artifacts. Callers: `Get-CcdcGpoArchive` (GPO-Core/GPO-Additional/draft zips; `Invoke-DomainHardening` sets
 `$script:CcdcGpoRunState` so warnings reach the run log), `Invoke-LocalHardening` (default / `-DownloadBundle` / `-BundleUri`: `LocalPolicy.zip`, verified afterwards by `Assert-LocalBundleCurrent` and then imported by `Import-LocalPolicy -Bundle`),
-and `loader.ps1` (`WindowsHardening.zip` and `LocalPolicy.zip`; dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
+and `loader.ps1` (`WindowsHardening.zip` only; it does not fetch `LocalPolicy.zip`, `Invoke-LocalHardening` does; dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
 
 - Flow: URL via `Invoke-WebRequest` (empty file = failure) -> on failure `Write-Status -Level Warning` (console and log) naming artifact, URL and error -> search local roots
   (`Get-CcdcLocalRepoRoot`: caller roots, `CCDC_REPO_ROOT`, repo beside the module, cwd, user Desktop/Downloads/Documents/profile, `%SystemDrive%` repo folders, `%TEMP%`; each root plus up to two nested repo-named folders) for each `-RelativePath` (default: `<Name>` at the repo root) -> copy the first non-empty match to `-DestinationPath`.
@@ -426,9 +426,9 @@ the two entry points call them directly:
 
 ```powershell
 if (-not $SkipPasswordChange) {
-    Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9'
+    Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/11'
 } else {
-    Write-Status -Level Skip -Tag 'Local 3/9' "SKIPPED - password rotation (-SkipPasswordChange)" `
+    Write-Status -Level Skip -Tag 'Local 3/11' "SKIPPED - password rotation (-SkipPasswordChange)" `
         -LogMessage "Invoke-LocalHardening: password rotation skipped" -State $State
 }
 ```
@@ -509,8 +509,6 @@ belongs only on screen, such as prompt help, menus and summary tables.
 
 **Never send secrets through `Write-Status` or `Write-Banner`:** both write to the log
 file. Zulu's `-GenerateOnly` prints generated passwords with `Write-Host` on purpose.
-
-`Enable-AdvancedAuditing` still uses `Write-Host` for status; convert it when you touch it.
 
 ### `Write-Status` (`Messages/Write-Status.ps1`)
 
@@ -636,7 +634,7 @@ if ($null -eq $ports) { return }   # Q
 | `Test-IsAdministrator` | `Helpers/` | Whether the session is elevated |
 | `Test-HostAddress -Address` | `Helpers/` | Whether a string is a full IPv4 address, an IPv6 address or a host name. Stricter than `[ipaddress]::TryParse`, which accepts `"10"` |
 | `Test-Prerequisites` | `Helpers/` | Pre-flight: admin (throws if not), OS and PowerShell version (warnings) |
-| `Get-FirewallProfileOptions` (private) | `Network/Set-FirewallConfiguration.ps1` | The catalog profiles as `Read-Choice` options (Key = number, Value = profile name); the local firewall flow is baseline (not asked) -> profiles -> remote access -> additional ports |
+| `Get-FirewallProfileOptions` (private) | `Network/Set-FirewallConfiguration.ps1` | The catalog profiles as `Read-Choice` options (Key = number, Value = profile name); the local firewall flow is baseline (not asked) -> ONE list of profiles (SSH/RDP/WinRM are ordinary entries; heads-up that additional ports follow) -> additional ports. `Read-FirewallProfileChoice` (private, same file) builds that list; remote management is not special-cased there; `-ManagementPorts` is just another way of choosing the SSH/RDP/WinRM profiles |
 | `Get-FirewallPortDescription -Port` | `Network/Set-FirewallAllowRule.ps1` | Port label from the `FirewallProfiles.psd1` catalog (`Get-FirewallPortLabel`), with a fallback (internal) |
 | `Set-FirewallAllowRule -Port -Protocol` | `Network/Set-FirewallAllowRule.ps1` | Creates or re-enables `Allow <proto> <port>` without duplicating it, and warns about Block rules that would override it (internal). Use it rather than calling `New-NetFirewallRule` directly |
 
@@ -765,8 +763,7 @@ The product download base URL (the `hyper-lang/CCDC-Win-Module` raw `main` path)
 in exactly two places:
 
 1. `loader.ps1`, `$CcdcBaseUrl`. The loader runs before the module exists. It builds the
-   `WindowsHardening.zip` and `LocalPolicy.zip` defaults from it. `-ModuleZipUri` and
-   `-LocalPolicyZipUri` still override them.
+   `WindowsHardening.zip` default from it. `-ModuleZipUri` still overrides it.
 2. `WindowsHardening/Data/Distribution.psd1`, `CcdcBaseUrl`. The module reads it without
    network through `Get-CcdcBaseUrl` in `Private/ArtifactResolver.ps1` and derives
    `LocalPolicy.zip`, `GPO-Core.zip`, `GPO-Additional.zip` and the `Data/` file pull URL from it.

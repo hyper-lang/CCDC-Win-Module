@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 
 # FirewallProfiles.ps1 - Loader and read helpers for Data/FirewallProfiles.psd1, the local
-# firewall port catalog (baseline, management ports, service profiles, port labels).
+# firewall port catalog (baseline, service profiles incl. remote management, port labels).
 # Private: not exported. The catalog ships inside the module and has no fallback; a
 # missing or malformed file is a hard error because the baseline cannot be guessed.
 
@@ -10,7 +10,7 @@ $script:CcdcFirewallProfileCatalog = $null
 function Get-FirewallProfileCatalog {
     <#
     .SYNOPSIS
-        Returns the firewall catalog hashtable (Version, Baseline, Management, Profiles, Labels).
+        Returns the firewall catalog hashtable (Version, Baseline, Profiles, Labels).
     .PARAMETER Path
         Alternate .psd1 (tests). An explicit path is validated and never cached.
     .PARAMETER Refresh
@@ -29,7 +29,7 @@ function Get-FirewallProfileCatalog {
     }
     if (-not (Test-Path -LiteralPath $Path)) { throw "Firewall profile catalog is missing: $Path" }
     $catalog = Import-PowerShellDataFile -LiteralPath $Path
-    foreach ($section in 'Version', 'Baseline', 'Management', 'Profiles', 'Labels') {
+    foreach ($section in 'Version', 'Baseline', 'Profiles', 'Labels') {
         if (-not $catalog.ContainsKey($section)) { throw "Firewall profile catalog $Path has no '$section' section." }
     }
     if ($useCache) { $script:CcdcFirewallProfileCatalog = $catalog }
@@ -144,18 +144,51 @@ function Get-FirewallBaselinePorts {
     }
 }
 
-function Get-FirewallManagementPorts {
+function Get-FirewallRemoteProfileNames {
     <#
     .SYNOPSIS
-        Returns the remote-access ports: objects Name (SSH|RDP|WinRM), Protocol, Ports ([string[]]).
-        Prompt-only, default none; never part of a profile.
+        Names of the profiles flagged Remote (SSH, RDP, WinRM), in display order. They are ordinary
+        profiles; the flag only drives the lockout safety (SSH-assurance check, close-down when not chosen).
     #>
     [CmdletBinding()]
     param()
-    $management = (Get-FirewallProfileCatalog).Management
-    foreach ($n in @($management.Keys | Sort-Object)) {
-        [pscustomobject]@{ Name = $n; Protocol = [string]$management[$n].Protocol; Ports = [string[]]@($management[$n].Ports | ForEach-Object { [string]$_ }) }
+    $profiles = (Get-FirewallProfileCatalog).Profiles
+    return [string[]]@(Get-FirewallProfileNames | Where-Object { $profiles[$_].ContainsKey('Remote') -and $profiles[$_].Remote })
+}
+
+function Get-FirewallManagementPorts {
+    <#
+    .SYNOPSIS
+        Remote-management profiles as Name (SSH|RDP|WinRM), Protocol, Ports ([string[]]), read from the
+        profile entries flagged Remote. Optional -Name limits to those profile names.
+    #>
+    [CmdletBinding()]
+    param([string[]]$Name)
+    $remote = @(Get-FirewallRemoteProfileNames)
+    if ($Name) { $remote = @($remote | Where-Object { $_ -in $Name }) }
+    foreach ($n in $remote) {
+        foreach ($row in @(Get-FirewallProfilePorts -Name $n -Direction Inbound)) {
+            [pscustomobject]@{ Name = $n; Protocol = $row.Protocol; Ports = [string[]]@($row.Ports) }
+        }
     }
+}
+
+function ConvertTo-FirewallRemoteProfileName {
+    # Remote-management profile names whose ports include any of -Port (22 -> SSH, 3389 -> RDP, 5985/5986 -> WinRM).
+    # Lets -ManagementPorts keep working as another way of choosing those profiles.
+    [CmdletBinding()]
+    param([int[]]$Port = @())
+    $want = @($Port | Where-Object { $null -ne $_ } | ForEach-Object { "$_" })
+    if ($want.Count -eq 0) { return [string[]]@() }
+    return [string[]]@(Get-FirewallManagementPorts | Where-Object { @($_.Ports | Where-Object { $_ -in $want }).Count -gt 0 } | ForEach-Object { $_.Name } | Select-Object -Unique)
+}
+
+function Get-FirewallRemoteProfilePort {
+    # TCP ports of the remote-management profiles among -Profile (the lockout-safety set).
+    [CmdletBinding()]
+    param([string[]]$Profile = @())
+    if (@($Profile).Count -eq 0) { return [int[]]@() }
+    return [int[]]@(Get-FirewallManagementPorts -Name $Profile | ForEach-Object { $_.Ports } | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
 }
 
 function Get-FirewallPortLabel {

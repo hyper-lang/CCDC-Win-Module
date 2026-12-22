@@ -29,6 +29,14 @@ function Set-LocalRestoreRegistryValue {
     } finally { if ($k) { $k.Dispose() }; if ($base) { $base.Dispose() } }
 }
 
+function Test-LocalRestoreProtectedValue {
+    # A service's own definition (DependOnService, ImagePath, Start, ...) under CurrentControlSet\Services\<name>.
+    # Deleting one stops the service from starting (QA main-ee84ba8: LanmanWorkstation lost DependOnService, secure
+    # channel died), so a restore NEVER deletes it even when the capture says absent: stock Windows always has them.
+    param([string]$Key, [string]$ValueName)
+    return ($Key -match '^(?i:HKLM)\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\Services\\[^\\]+$') -and ($ValueName -in 'DependOnService', 'DependOnGroup', 'ImagePath', 'Start', 'Type', 'ObjectName', 'ErrorControl')
+}
+
 function Remove-LocalRestoreRegistryValue {
     # Removes only the named value; the key (which may pre-exist) is left alone.
     [CmdletBinding()]
@@ -286,6 +294,7 @@ function Test-LocalRestoreReadback {
         if ($r.Status -ceq 'NoEvidence' -or $null -eq $r.Live -or $null -eq $r.Stored) { & $add $t.SectionId 'Live' $name $false "no readback evidence ($($r.Reason))"; & $add $t.SectionId 'Stored' $name $false "no readback evidence ($($r.Reason))"; continue }
         $lv = $r.Live
         if ($lv.State -ceq 'Unavailable') { & $add $t.SectionId 'Live' $name $false $lv.Detail }
+        elseif (-not $t.Live.Exists -and $lv.State -cne 'Absent' -and (Test-LocalRestoreProtectedValue -Key $t.Key -ValueName $t.ValueName)) { & $add $t.SectionId 'Live' $name $true 'kept: a service definition value is never deleted' }
         elseif (-not $t.Live.Exists) { & $add $t.SectionId 'Live' $name ($lv.State -ceq 'Absent') $(if ($lv.State -ceq 'Absent') { 'absent as captured' } else { 'value present but was absent when captured' }) }
         else { $ok = ($lv.State -in 'Match', 'Mismatch') -and ([string]$lv.Type -ceq $t.Live.Type) -and ([string]$lv.Text -ceq [string]$t.Live.Text); & $add $t.SectionId 'Live' $name $ok $(if ($ok) { 'matches capture' } else { "live is $($lv.State) ($($lv.Type) '$($lv.Text)'), captured $($t.Live.Type) '$($t.Live.Text)'" }) }
         $st = $r.Stored

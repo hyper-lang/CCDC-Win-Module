@@ -1,5 +1,5 @@
 @{
-    # Disposition of frozen step 9 (module Remove-RemoteManagement), RDP part. Only the two policy values below are
+    # Disposition of frozen step 9 (removed Remove-RemoteManagement, task 039), RDP part. Only the two policy values below are
     # catalog entries. Everything else the module step does is a DIRECT, non-entry mechanism (task 11 consumes this list):
     #   1. Direct RDP registry writes (not policy keys): fDenyTSConnections=1 at
     #      HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server, and UserAuthentication=1 at
@@ -8,10 +8,11 @@
     #   2. Service startup/state change: TermService is stopped (30s wait); its StartupType is left as-is (Manual).
     #   3. Firewall rule cleanup: removes rules whose DisplayName matches 'Remote Desktop' unless -SkipFirewallRules.
     #      This is the Firewall channel (step 4 / FirewallBaseline), not bulk policy.
-    #   4. Telnet client removal (Disable-WindowsOptionalFeature TelnetClient) and RemoteRegistry stop/disable run in the
-    #      same function with NO Skip switch tied to RDP or WinRM; they are direct, not gated by this section.
+    #   4. Telnet client removal (Disable-WindowsOptionalFeature TelnetClient) and RemoteRegistry stop/disable are now
+    #      handled by CommonBaseline.RemoteRegistryDisabled and Disable-LegacyRemoteTools (task 059); the removed
+    #      Remove-RemoteManagement used to do them. Not gated by this section.
     #   5. sshd disable (stop + Disabled + OpenSSH firewall rule removal) runs unless -SkipSSH. The local path must
-    #      always call Remove-RemoteManagement with -SkipSSH so SSH22 operator access is never cut.
+    #      never touch sshd (the removed Remove-RemoteManagement needed -SkipSSH for this); SSH22 operator access is never cut.
     #   When this section is not selected the local path passes -SkipRDP to the module step.
     Id                = 'RdpAccess'
     DisplayName       = 'CCDC v1 Local RDP Access'

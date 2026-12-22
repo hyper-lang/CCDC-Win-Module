@@ -14,11 +14,13 @@
 #      Set-FirewallConfiguration gets -GuardSsh and the one-shot firewall export as -BackupPath.
 #      By default (-FirewallMode Policy) it writes the firewall to the LOCAL GPO store like the domain GPO.
 #      Import-LocalPolicy gets the capture token; Test-LocalHardening is the verification step.
-#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/9). Selection,
+#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/11). Selection,
 #      preflight and the backup use a superset selection (RDP/WinRM close-down gates added); the
 #      answer narrows the selection again before the firewall and the bulk import.
-#   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement is not
-#   called either, so SSH, RDP and WinRM stay as they are (if it is ever added it must pass -SkipSSH).
+#   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement no longer exists
+#   (removed in task 039), so SSH, RDP and WinRM stay as they are. Its two always-on parts that were kept
+#   (Remote Registry off, Telnet client removed) are Disable-LegacyRemoteTools at Local 7/11 (task 059); per-adapter NetBIOS off is
+#   Disable-NetbiosOverTcpip at Local 8/11.
 
 function Invoke-LocalHardening {
     <#
@@ -29,7 +31,7 @@ function Invoke-LocalHardening {
         before any change, then runs the shared account steps, the firewall (SSH 22, RDP 3389 and WinRM
         5985/5986 are separate choices; none is forced open), the LGPO bulk import and a read-only readback. When the run is interactive (a console is
         available) and the operator has not already given -ManagementPorts, -AccessRestriction or -FirewallPorts,
-        it asks at the firewall step (Local 4/9) which remote access the box needs (SSH, RDP, WinRM; Enter or None
+        it asks at the firewall step (Local 4/11) which remote access the box needs (SSH, RDP, WinRM; Enter or None
         closes all of them, with a warning that closing a channel cuts off anyone connected over it) and applies
         exactly that: only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the
         channels not chosen. With -NoPrompt, or with no console to answer, nothing remote stays open unless
@@ -74,8 +76,7 @@ function Invoke-LocalHardening {
         Policy (default) or Direct. Policy writes the CCDC firewall rules and per-profile settings to the
         local Group Policy store (-PolicyStore localhost), mirroring the domain baseline: inbound and outbound
         Block, local firewall rules ignored, explicit CCDC-Allow-* rules for SSH/RDP/WinRM and for the outbound
-        ports a standalone or domain-joined host needs. SSH is proven in the active policy before anything is
-        restricted. A domain GPO that forbids local rules stops the run (edit the domain GPO instead).
+        ports a standalone or domain-joined host needs. No lockout proof is made: nothing remote stays open unless chosen. A domain GPO that forbids local rules stops the run (edit the domain GPO instead).
         Direct is the previous behavior (rules created and disabled in the live firewall).
     .PARAMETER OutboundPorts
         Policy mode: extra outbound TCP ports to allow (for example 9997 for a Splunk forwarder), each as its
@@ -193,7 +194,7 @@ function Invoke-LocalHardening {
     }
 
     # ---- remote-access prompt eligibility (task 031a): decided here, asked at the firewall step ----
-    # The prompt is asked at the firewall step (Local 4/9), where the operator expects it. Selection,
+    # The prompt is asked at the firewall step (Local 4/11), where the operator expects it. Selection,
     # preflight and the one-shot backup run before that, so they use a SUPERSET selection (the RDP and
     # WinRM close-down gates added): the backup then covers RdpAccess and WinRmAccess whatever is
     # answered. After the answer the selection is narrowed again before the policy import.
@@ -279,14 +280,17 @@ function Invoke-LocalHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 1/9'
+        Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 1/11'
     }
+    # Admin cleanup deliberately runs BEFORE the CCDC users are created (Local 10/11): on a first run ccdcuser1 does not
+    # exist yet, so Remove-AdminUsers' exemption of 'Administrator' and 'ccdcuser1' only matters on a RE-RUN, where it
+    # keeps the previous run's ccdcuser1 from being stripped out of Administrators.
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
-        Remove-AdminUsers -State $State -StepLabel 'Local 2/9'
+        Remove-AdminUsers -State $State -StepLabel 'Local 2/11'
     }
-    if (-not $SkipPasswordChange) { Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9' }
+    if (-not $SkipPasswordChange) { Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/11' }
     if ($SkipVss) {
         Write-Status -Level Skip 'VSS snapshot skipped (-SkipVss)' -State $State
     } else {
@@ -294,23 +298,29 @@ function Invoke-LocalHardening {
         $null = New-HardeningVssSnapshot -State $State
     }
 
-    # ---- remote-access prompt (031a), asked at the firewall step ----
-    # The choice is expressed with parameters that already exist: -ManagementPorts for the firewall
-    # allows and -AccessRestriction for the RdpAccess / WinRmAccess close-down sections. Polarity is
-    # deliberate: those sections DENY RDP / turn WinRM auto-config off, so a channel NOT chosen is
-    # restricted, and a chosen one is simply left alone (never denied). -OptIn cannot select them:
-    # Select-LocalSection rejects access channels passed as -OptIn.
+    # ---- one profile + remote-access prompt (031a, task 057), asked at the firewall step ----
+    # Remote access is no longer a separate question: SSH, RDP and WinRM are entries in the single
+    # firewall-profile list (Read-FirewallProfileChoice). The choice is still expressed with
+    # parameters that already exist: -ManagementPorts for the firewall allows and -AccessRestriction
+    # for the RdpAccess / WinRmAccess close-down sections. Polarity is deliberate: those sections
+    # DENY RDP / turn WinRM auto-config off, so a channel NOT chosen is restricted, and a chosen one is
+    # simply left alone (never denied). -OptIn cannot select them: Select-LocalSection rejects access
+    # channels passed as -OptIn. The chosen profiles are handed to Set-FirewallConfiguration, which
+    # then asks the additional-ports question straight after.
+    $promptProfiles = $null
+    $promptIncludeOptional = $false
     if ($promptEligible -and -not $promptWillFire) {
         Write-Status -Level Skip 'Remote-access prompt skipped (no interactive console); no remote-access port stays open unless -ManagementPorts names it (22 = SSH, 3389 = RDP, 5985/5986 = WinRM).' -State $State
     }
     if ($promptWillFire) {
-        Write-Banner 'Local 4/9 - remote access' -Style Inline -Log -State $State
+        Write-Banner 'Local 4/11 - firewall profiles and remote access' -Style Inline -Log -State $State
         try {
-            $remoteAccess = @((Read-RemoteAccessChoice -State $State))
-            $newPorts = @()
-            if ($remoteAccess -contains 'SSH') { $newPorts += 22 }
-            if ($remoteAccess -contains 'RDP') { $newPorts += 3389 }
-            if ($remoteAccess -contains 'WinRM') { $newPorts += 5985, 5986 }
+            Write-FirewallBaselineNotice -State $State -SplunkAddress $SplunkAddress
+            $answer = Read-FirewallProfileChoice -State $State -IncludeOptionalPorts:$IncludeOptionalPorts
+            $promptProfiles = @($answer.Profiles)
+            $promptIncludeOptional = [bool]$answer.IncludeOptional
+            $remoteAccess = @($answer.RemoteAccess)
+            $newPorts = @(Get-FirewallRemoteProfilePort -Profile $remoteAccess)
             if ($newPorts.Count -gt 0) {
                 $ManagementPorts = $newPorts
                 $promptSetManagementPorts = $true
@@ -332,8 +342,8 @@ function Invoke-LocalHardening {
             $restrictedText = if ($restrict.Count -gt 0) { $restrict -join ', ' } else { 'none' }
             Write-Status "Remote access chosen: $chosenText; firewall keeps $(if ($keptPorts.Count -gt 0) { 'TCP ' + ($keptPorts -join ', ') } else { 'no remote-access port' }); close-down applies for: $restrictedText" -State $State
         } catch {
-            Write-Status -Level Warning "Remote-access prompt failed ($($_.Exception.Message)); failing closed: ALL remote access (SSH 22, RDP 3389, WinRM 5985/5986) is being closed. Re-run and choose a channel, or pass -ManagementPorts, to keep one open." -State $State
-            $ManagementPorts = @(); $promptSetManagementPorts = $true; $AccessRestriction = @('RDP', 'WinRM')
+            Write-Status -Level Warning "Firewall profile / remote-access prompt failed ($($_.Exception.Message)); failing closed: ALL remote access (SSH 22, RDP 3389, WinRM 5985/5986) is being closed. Re-run and choose a channel, or pass -ManagementPorts, to keep one open." -State $State
+            $ManagementPorts = @(); $promptSetManagementPorts = $true; $AccessRestriction = @('RDP', 'WinRM'); $promptProfiles = $null
         }
         # Narrow the selection to the answer, before the firewall and the bulk import use it. The
         # superset selection was a superset of this one, so the backup and the bundle check still cover it.
@@ -364,22 +374,25 @@ function Invoke-LocalHardening {
             GuardSsh        = $true
             BackupPath      = (Join-Path $capture.Path 'firewall.wfw')
             State           = $State
-            StepLabel       = 'Local 4/9'
+            StepLabel       = 'Local 4/11'
         }
         if ($PSBoundParameters.ContainsKey('ManagementPorts') -or $promptSetManagementPorts) { $firewallArgs.ManagementPorts = $ManagementPorts }
         if ($PSBoundParameters.ContainsKey('FirewallMode')) { $firewallArgs.FirewallMode = $FirewallMode }
         if ($OutboundPorts) { $firewallArgs.OutboundPorts = $OutboundPorts }
         if ($PSBoundParameters.ContainsKey('FirewallProfiles')) { $firewallArgs.FirewallProfiles = $profileNames }
-        if ($IncludeOptionalPorts) { $firewallArgs.IncludeOptionalPorts = $true }
+        # The profile answer given at the combined prompt is handed on, so Set-FirewallConfiguration does not ask
+        # it again and goes straight to the additional-ports question.
+        if ($null -ne $promptProfiles) { $firewallArgs.FirewallProfiles = @($promptProfiles) }
+        if ($IncludeOptionalPorts -or $promptIncludeOptional) { $firewallArgs.IncludeOptionalPorts = $true }
         if (-not $SkipSplunk -and $SplunkIP) { $firewallArgs.SplunkAddress = ($SplunkIP -replace ':\d+$', '') }
         $script:FirewallStepOutcome = $null
         Set-FirewallConfiguration @firewallArgs
-        # Fail before blocking: when the firewall step could not prove remote access, nothing after it may
-        # apply restrictions (the bulk import included). Stop the run with the firewall rolled back.
+        # A firewall step that genuinely failed (write error, domain GPO forbidding local rules) was rolled back;
+        # do not carry on to the bulk import. There is no remote-access lockout proof.
         if ((Get-FirewallStepOutcome) -eq 'Failed') {
-            Write-Status -Level Error 'Firewall step failed: stopping before the bulk policy import so no restriction is applied without a verified remote-access allow rule. Nothing after the firewall step was run.' -State $State
+            Write-Status -Level Error 'Firewall step failed (rolled back): stopping before the bulk policy import. Nothing after the firewall step was run.' -State $State
             Flush-HardeningLog -State $State
-            throw 'Local hardening stopped: the firewall step failed (remote access could not be proven). The bulk policy import was not run.'
+            throw 'Local hardening stopped: the firewall step failed. The bulk policy import was not run.'
         }
     }
 
@@ -389,7 +402,7 @@ function Invoke-LocalHardening {
     if (-not $policyWillRun) {
         Write-Status -Level Skip 'No local policy entries selected (sections, channels or OS support); bulk import skipped' -State $State
     } else {
-        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/9' -OperationName 'Import Local Policy' -ScriptBlock {
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/11' -OperationName 'Import Local Policy' -ScriptBlock {
             $importArgs = @{ Selection = $selection; Preflight = $preflight; Capture = $capture; LgpoPath = $lgpo; Channel = $channels }
             if ($bundle) { $importArgs.Bundle = $bundle }
             $logImport = {
@@ -416,17 +429,16 @@ function Invoke-LocalHardening {
         }
     }
 
-    # Policy-mode firewall: confirm it survived the bulk import and gpupdate (read-only; reports loudly, never changes anything).
+    # Policy-mode firewall: confirm it survived the bulk import and gpupdate (read-only; never changes anything).
+    # A problem is a FAILED operation (counted in the summary and the results), not just a log line.
     if (-not $firewallSkipped -and $FirewallMode -eq 'Policy' -and $policyWillRun) {
-        try {
-            $persist = @(Test-FirewallPolicyPersisted -ManagementPorts @($ManagementPorts))
+        $persistMgmt = @($ManagementPorts)
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/11' -OperationName 'Verify Firewall Policy After Import' -ScriptBlock {
+            $persist = @(Test-FirewallPolicyPersisted -ManagementPorts $persistMgmt)
             if ($persist.Count -gt 0) {
-                Write-Status -Level Error "Firewall policy check after the policy import failed: $($persist -join '; ')" -State $State
-            } else {
-                Write-Status -Level Success 'Firewall policy still in place after the policy import (local policy and active policy checked)' -State $State
+                throw "The local firewall policy is not in the expected state after the policy import: $($persist -join '; '). It was NOT rolled back; the policy as stored is what is in effect."
             }
-        } catch {
-            Write-Status -Level Error "Firewall policy check after the policy import could not run: $($_.Exception.Message)" -State $State
+            Write-Status -Level Success 'Firewall policy still in place after the policy import (local policy checked)' -State $State
         }
     }
 
@@ -434,10 +446,34 @@ function Invoke-LocalHardening {
     # section). Enable-Defender defaults to -Mode Audit and stands down when another AV is
     # active; a skip or failure is logged and never stops the run.
     try {
-        $State.NextStepLabel = 'Local 5/9'
+        $State.NextStepLabel = 'Local 6/11'
         Enable-Defender -State $State
     } catch {
         Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
+    }
+
+    # Remote Registry stop and Telnet client removal (task 059): the two always-on parts of the old
+    # Remove-RemoteManagement step. Failure is reported and the run continues. The Remote Registry part follows the
+    # CommonBaseline section (that section carries the Start=4 catalog entry); SSH, RDP and WinRM are untouched.
+    try {
+        Disable-LegacyRemoteTools -SkipRemoteRegistry:(@($selection.SelectedIds) -notcontains 'CommonBaseline') -State $State -StepLabel 'Local 7/11'
+    } catch {
+        Write-Status -Level Warning "Disable-LegacyRemoteTools did not complete ($($_.Exception.Message)); continuing." -State $State
+    }
+
+    # Per-adapter NetBIOS over TCP/IP off (task 059), in addition to the NodeType catalog entry. Follows the
+    # NameResolution section; captured values go next to the pre-run backup. Failure is reported and the run continues.
+    if (@($selection.SelectedIds) -contains 'NameResolution') {
+        try {
+            $netbiosBackup = if ($capture -and $capture.Path) { $capture.Path } elseif ($BackupPath) { $BackupPath } else { $null }
+            $netbiosArgs = @{ State = $State; StepLabel = 'Local 8/11' }
+            if ($netbiosBackup) { $netbiosArgs.BackupPath = $netbiosBackup }
+            Disable-NetbiosOverTcpip @netbiosArgs
+        } catch {
+            Write-Status -Level Warning "Disable-NetbiosOverTcpip did not complete ($($_.Exception.Message)); continuing." -State $State
+        }
+    } else {
+        Write-Status -Level Skip 'NetBIOS over TCP/IP left alone (NameResolution section not selected)' -State $State
     }
 
     if ($SkipSplunk) {
@@ -453,17 +489,17 @@ function Invoke-LocalHardening {
         if ([string]::IsNullOrEmpty($SplunkIP)) {
             Write-Status -Level Skip 'Splunk configuration skipped (no address)' -State $State
         } else {
-            Install-Splunk -IP $SplunkIP -State $State -StepLabel 'Local 6/9'
+            Install-Splunk -IP $SplunkIP -State $State -StepLabel 'Local 9/11'
         }
     }
-    if (-not $SkipPasswordChange) { Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 7/9' }
+    if (-not $SkipPasswordChange) { Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 10/11' }
 
     # ---- readback verification (never mutates); a definite Mismatch fails the step ----
     $holder = @{ Result = $null }
     if (-not $anyEntries) {
         Write-Status -Level Skip 'No local policy entries selected; readback skipped' -State $State
     } else {
-        Invoke-HardeningOperation -State $State -StepLabel 'Local 8/9' -OperationName 'Verify Local Policy' -ScriptBlock {
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 11/11' -OperationName 'Verify Local Policy' -ScriptBlock {
             $verifyArgs = @{ State = $State; Selection = $selection; LgpoPath = $lgpo }
             if ($PolicyPath) { $verifyArgs.PolicyPath = $PolicyPath }
             $result = Test-LocalHardening @verifyArgs

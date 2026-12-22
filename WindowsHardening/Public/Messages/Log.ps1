@@ -209,8 +209,8 @@ $script:TrackedOperations = @(
     "Link SSH Access GPO", "Link RDP Access GPO", "Link FTP Access GPO", "Link SMB Access GPO",
     "Refresh Group Policy",
     "Remove Admin Users", "Remove RDP Users", "Add RDP Users",
-    "Change Administrator Password", "Zulu Passwords", "Add Competition Users", "Change Passwords", "Patch Mimikatz",
-    "Configure Firewall", "Remove Remote Management",
+    "Change Administrator Password", "Zulu Passwords", "Add Competition Users", "Change Passwords",
+    "Configure Firewall", "Disable Legacy Remote Tools",
     "Mitigate EternalBlue",
     "Configure Splunk",
     "Set Execution Policy"

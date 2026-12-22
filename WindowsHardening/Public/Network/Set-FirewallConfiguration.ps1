@@ -51,22 +51,21 @@
     file; the file must exist and be non-empty or the step fails before changing anything.
 
 .PARAMETER GuardSsh
-    (Alias -PreserveSsh.) Local-path option. Before enabling profiles, disabling rules, or setting DefaultInboundAction
-    Block, establishes and verifies the inbound allow rules for the chosen -ManagementPorts
-    (SSH 22 only when it is chosen) and excludes them from the disable-all phase, so chosen
-    access never lapses. Fails before any restriction if a chosen port cannot be assured: a domain policy that forbids merging local rules
-    (AllowLocalFirewallRules False), or an enabled Block rule for TCP 22 that cannot be removed
-    (any non-local one). Re-verified after the restrictions are applied.
+    (Alias -PreserveSsh.) Local-path option. Writes the allow rules for the chosen remote-access profiles
+    (SSH 22, RDP 3389, WinRM 5985/5986; -ManagementPorts is another way of choosing them) before the firewall
+    is restricted, and keeps them out of the disable-all phase in Direct mode. There is no lockout proof: the
+    operator is assumed to know what they close. Nothing remote stays open unless chosen, and a printed
+    warning says so.
 
 .PARAMETER FirewallMode
     Policy (default) or Direct. Only used with -GuardSsh (the local path).
     Policy writes the CCDC rules and per-profile settings to the LOCAL GROUP POLICY store
     (-PolicyStore localhost), mirroring the domain baseline: every profile enabled, inbound and
     outbound Block, local firewall and IPsec rules ignored (AllowLocalFirewallRules and
-    AllowLocalIPsecRules False), dropped-packet logging. SSH is written first (rule
-    CCDC-Allow-SSH-Mgmt) and proven in the ACTIVE store before anything is restricted; local
-    rules are ignored last; SSH is re-proven and the local policy rolled back if it cannot be.
-    RDP/WinRM get their own CCDC-Allow-RDP-Mgmt and CCDC-Allow-WinRM-Mgmt rules. Because outbound
+    AllowLocalIPsecRules False), dropped-packet logging. SSH, when chosen, is written first (rule
+    CCDC-Allow-SSH-TCP-22); local rules are ignored last. The local policy is rolled back only if writing it fails.
+    No SSH/remote-access lockout proof is made.
+    RDP and WinRM are ordinary profiles too (CCDC-Allow-RDP-TCP-3389, CCDC-Allow-WinRM-TCP-5985/5986). Because outbound
     is Block, explicit CCDC-Allow-Out-* rules are written: DNS, DHCP, NTP, HTTP, HTTPS and ICMPv4
     echo always; Kerberos, kpasswd, LDAP, LDAPS, SMB, Global Catalog and RPC (135 and 49152-65535,
     scoped to the discovered domain controllers, open to any address if they cannot be found) on
@@ -98,10 +97,10 @@
     Asked as one question at the prompt; off by default.
 
 .PARAMETER ManagementPorts
-    With -GuardSsh only: the remote-access ports to keep open. SSH (22), RDP (3389) and WinRM
-    (5985/5986) are each a separate choice and each gets its own rule; none is forced open.
+    With -GuardSsh only: the remote-access ports to keep open. It is another way of choosing the
+    SSH (22), RDP (3389) and WinRM (5985/5986) profiles, which are written like any profile; none is forced open.
     Defaults to none (nothing remote stays open: a session over a closed channel is cut off).
-    Pass 22,3389,5985,5986 to keep all of them. Every chosen rule is proved before restricting.
+    Pass 22,3389,5985,5986 to keep all of them.
 #>
 function Set-FirewallConfiguration {
     [CmdletBinding()]
@@ -142,6 +141,9 @@ function Set-FirewallConfiguration {
 
     # 'Failed' when the step threw (anything but an operator cancel); the local run checks it before any bulk import.
     $script:FirewallStepOutcome = 'Started'
+    # Read here, not inside the operation script block: $PSBoundParameters there is the block's own (always without
+    # FirewallProfiles), which made the profile list be asked a second time after Invoke-LocalHardening had asked it.
+    $profileGiven = $PSBoundParameters.ContainsKey('FirewallProfiles')
 
     Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName "Configure Firewall" -ScriptBlock {
         try {
@@ -173,33 +175,22 @@ function Set-FirewallConfiguration {
             # Profiles (task 049): validated against the catalog; asked at the prompt when none were given.
             $profilesChosen = @(Resolve-FirewallProfileName -Name $FirewallProfiles)
             $includeOptional = [bool]$IncludeOptionalPorts
-            $profileGiven = $PSBoundParameters.ContainsKey('FirewallProfiles')
             if ($Prompt -and -not $profileGiven -and -not ($null -ne $FirewallPorts -and $FirewallPorts.Count -gt 0)) {
-                $joinedNow = [bool]($State.Context.OS -and $State.Context.OS.PSObject.Properties['IsDomainJoined'] -and $State.Context.OS.IsDomainJoined)
-                $baseScopes = @('All'); if ($joinedNow) { $baseScopes += 'DomainJoined' }; if ($SplunkAddress) { $baseScopes += 'Splunk' }
-                $baseText = @(Get-FirewallBaselinePorts -Scope $baseScopes | Group-Object Direction | ForEach-Object { "$($_.Name.ToLower()): " + ((@($_.Group | ForEach-Object { $_.Name } | Select-Object -Unique)) -join ', ') }) -join ' | '
-                Write-Status "Always allowed (baseline, not asked): $baseText" -State $State
+                Write-FirewallBaselineNotice -State $State -SplunkAddress $SplunkAddress
                 try {
-                    $profilesChosen = @()
-                    while ($true) {
-                        $picked = Read-Choice -Title 'Firewall Profiles' -Prompt 'Service profiles to allow (Enter = none)' -Options @(Get-FirewallProfileOptions) -State $State -Multiple -AllowEmpty -AllowQuit
-                        if ($null -eq $picked) { throw [System.OperationCanceledException]::new('Firewall configuration cancelled by user') }
-                        $picked = @(Resolve-FirewallProfileName -Name @($picked))
-                        Write-Banner 'Selected Profiles' -Style Inline -State $State
-                        if ($picked.Count -gt 0) { Write-Host ($picked -join ', ') } else { Write-Host '(none - baseline and chosen remote access only)' }
-                        if ((Read-YesNo -Message 'Are these profiles correct (y/n)? ' -State $State) -eq 'y') { $profilesChosen = $picked; break }
-                    }
-                    $optInfo = @(Get-FirewallProfilePorts -Name $profilesChosen -IncludeOptional | Where-Object { $_.Optional })
-                    if ($profilesChosen.Count -gt 0 -and $optInfo.Count -gt 0 -and -not $includeOptional) {
-                        $optText = ($optInfo | ForEach-Object { "$($_.Name) $($_.Protocol) $($_.Ports -join ',') ($($_.Direction.ToLower()))" }) -join '; '
-                        if ((Read-YesNo -Message "Also allow the optional extras: $optText (y/n)? " -State $State) -eq 'y') { $includeOptional = $true }
-                    }
+                    $profileAnswer = Read-FirewallProfileChoice -State $State -IncludeOptionalPorts:$includeOptional
+                    $profilesChosen = @($profileAnswer.Profiles)
+                    $includeOptional = [bool]$profileAnswer.IncludeOptional
                 } catch {
                     if ($_.Exception -is [System.OperationCanceledException]) { throw }
                     $profilesChosen = @()
                     Write-Status -Level Warning "Cannot ask for service profiles in this session; no profile is allowed (pass -FirewallProfiles to choose them, or -NoPrompt to skip the question)" `
                         -LogMessage "Profile prompt unavailable: $($_.Exception.Message)" -State $State
                 }
+            }
+            # -ManagementPorts is just another way of choosing the remote-management profiles (SSH/RDP/WinRM).
+            if ($GuardSsh) {
+                $profilesChosen = @(@($profilesChosen) + @(ConvertTo-FirewallRemoteProfileName -Port @($ManagementPorts)) | Where-Object { $_ } | Select-Object -Unique)
             }
             if ($profilesChosen.Count -gt 0) {
                 Write-Status "Firewall profiles: $($profilesChosen -join ', ')$(if ($includeOptional) { ' (with optional extras)' })" -LogMessage "Firewall profiles: $($profilesChosen -join ', '); optional=$includeOptional" -State $State
@@ -254,12 +245,12 @@ function Set-FirewallConfiguration {
             # Policy mode (default on the local path): rules and profile settings go to the Local
             # GPO store, so they behave like the domain firewall GPO. Direct mode follows below.
             if ($GuardSsh -and $FirewallMode -eq 'Policy') {
-                $guardPorts = @(@($ManagementPorts) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+                $guardPorts = @(Get-FirewallRemoteProfilePort -Profile $profilesChosen)
                 $os = $State.Context.OS
                 $joined = [bool]($os -and $os.PSObject.Properties['IsDomainJoined'] -and $os.IsDomainJoined)
                 $domainName = if ($joined -and $os.PSObject.Properties['Domain']) { [string]$os.Domain } else { '' }
                 if ($guardPorts.Count -eq 0) { Write-Status -Level Warning 'No remote-access port (SSH 22, RDP 3389, WinRM 5985/5986) was chosen: none stays open, so anyone connected remotely loses access when the firewall is restricted' -State $State }
-                $policy = Invoke-FirewallPolicyConfiguration -GuardPorts $guardPorts -OtherPorts @($portsToAllow | Where-Object { $null -ne $_ }) -OutboundPorts @($OutboundPorts | Where-Object { $null -ne $_ }) -SplunkAddress $SplunkAddress `
+                $policy = Invoke-FirewallPolicyConfiguration -OtherPorts @($portsToAllow | Where-Object { $null -ne $_ }) -OutboundPorts @($OutboundPorts | Where-Object { $null -ne $_ }) -SplunkAddress $SplunkAddress `
                     -DomainJoined $joined -Domain $domainName -Profiles $profilesChosen -IncludeOptional:$includeOptional -State $State
                 Write-Status -Level Success "Firewall policy written to the local policy store: $($policy.Rules.Count) rule(s); inbound ports kept: $((@($guardPorts) + @($portsToAllow) | Sort-Object -Unique) -join ', ')$(if ($profilesChosen.Count -gt 0) { '; profiles: ' + ($profilesChosen -join ', ') }); outbound Block with explicit allows; local rules ignored" -State $State
                 Write-Status -Level Success "Firewall configured successfully" -LogMessage "Firewall configuration completed (policy mode)" -State $State
@@ -268,6 +259,9 @@ function Set-FirewallConfiguration {
             }
 
             # Direct mode has no per-profile rules: open the profiles' single TCP inbound ports as plain Allow rules.
+            # Remote-management profiles are opened by the block below, so they are left out here.
+            $remoteChosen = @($profilesChosen | Where-Object { $_ -in @(Get-FirewallRemoteProfileNames) })
+            $profilesChosen = @($profilesChosen | Where-Object { $_ -notin $remoteChosen })
             if ($profilesChosen.Count -gt 0) {
                 $profilePorts = @(Get-FirewallProfileRuleRows -Profiles $profilesChosen -Direction Inbound -IncludeOptional:$includeOptional | Where-Object { $_.Protocol -eq 'TCP' -and $_.Port -match '^\d+$' } | ForEach-Object { [int]$_.Port })
                 $skippedProfile = @(Get-FirewallProfileRuleRows -Profiles $profilesChosen -Direction Inbound -IncludeOptional:$includeOptional | Where-Object { -not ($_.Protocol -eq 'TCP' -and $_.Port -match '^\d+$') })
@@ -280,14 +274,12 @@ function Set-FirewallConfiguration {
             $keepRuleNames = @()
             $preservedPorts = @()
             if ($GuardSsh) {
-                $preservedPorts = @(@($ManagementPorts) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+                $preservedPorts = @(Get-FirewallRemoteProfilePort -Profile $remoteChosen)
                 if ($preservedPorts.Count -eq 0) { Write-Status -Level Warning 'No remote-access port (SSH 22, RDP 3389, WinRM 5985/5986) was chosen: none stays open, so anyone connected remotely loses access when the firewall is restricted' -State $State }
                 else {
-                    Assert-FirewallLocalRulesMergeable
                     foreach ($p in $preservedPorts) { $null = Set-FirewallAllowRule -Port $p -Protocol TCP }
-                    if ($preservedPorts -contains 22) { Confirm-FirewallSshAllowRule -State $State }
                     $keepRuleNames = @($preservedPorts | ForEach-Object { "Allow TCP $_" })
-                    Write-Status -Level Success "Remote-access allow rule(s) established$(if ($preservedPorts -contains 22) { ' (SSH 22 verified)' }) before restricting the firewall; preserved TCP ports: $($preservedPorts -join ', ')" -State $State
+                    Write-Status -Level Success "Remote-access allow rule(s) established before restricting the firewall; preserved TCP ports: $($preservedPorts -join ', ')" -State $State
                 }
             }
 
@@ -323,7 +315,7 @@ function Set-FirewallConfiguration {
                     if ($PreserveManagementPort -and ($port -eq 5986 -or $port -eq 5985)) {
                         continue
                     }
-                    # -PreserveSsh already created and verified these before restricting.
+                    # -PreserveSsh already created these before restricting.
                     if ($preservedPorts -contains $port) {
                         continue
                     }
@@ -366,11 +358,6 @@ function Set-FirewallConfiguration {
                 }
             }
 
-            if ($GuardSsh -and $preservedPorts -contains 22) {
-                # Final proof after profiles, rule disabling and DefaultInboundAction Block took effect.
-                Confirm-FirewallSshAllowRule -State $State -VerifyOnly
-            }
-
             Write-Status -Level Success "Firewall configured successfully" -LogMessage "Firewall configuration completed" -State $State
             $script:FirewallStepOutcome = 'Succeeded'
         } catch {
@@ -384,71 +371,6 @@ function Set-FirewallConfiguration {
 }
 
 # Local-path helpers for -PreserveSsh (not exported; see Set-FirewallConfiguration).
-
-# Throws when a domain policy forbids merging local firewall rules, because local Allow rules
-# (including SSH) would then be ignored. Checked on every profile (fail closed).
-function Assert-FirewallLocalRulesMergeable {
-    [CmdletBinding()]
-    param()
-    $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)
-    $noMerge = @($profiles | Where-Object { "$($_.AllowLocalFirewallRules)" -eq 'False' } | ForEach-Object { "$($_.Name)" })
-    if ($noMerge.Count -gt 0) {
-        throw "Domain policy sets AllowLocalFirewallRules to False on profile(s) $($noMerge -join ', '); a local TCP 22 allow rule would be ignored, so SSH access cannot be assured. Firewall left unrestricted."
-    }
-}
-
-# Enabled inbound Block rules in the effective policy that match the protocol/port.
-function Get-FirewallBlockingRules {
-    [CmdletBinding()]
-    param([int]$Port, [string]$Protocol = 'TCP')
-    @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Action Block -Enabled True -ErrorAction Ignore |
-        Where-Object {
-            $filter = $_ | Get-NetFirewallPortFilter
-            $protocolMatches = "$($filter.Protocol)" -eq 'Any' -or "$($filter.Protocol)" -eq $Protocol
-            $portMatches = foreach ($localPort in @($filter.LocalPort)) {
-                if ("$localPort" -eq 'Any') { $true }
-                elseif ("$localPort" -match '^(\d+)-(\d+)$') { $Port -ge [int]$Matches[1] -and $Port -le [int]$Matches[2] }
-                else { "$localPort" -eq "$Port" }
-            }
-            $protocolMatches -and ($portMatches -contains $true)
-        })
-}
-
-# Verifies (and, unless -VerifyOnly, normalizes) the inbound TCP 22 allow rule and removes local
-# Block rules that would override it. Throws when SSH cannot be assured.
-function Confirm-FirewallSshAllowRule {
-    [CmdletBinding()]
-    param([switch]$VerifyOnly, [object]$State = $null)
-    $port = 22
-    $name = "Allow TCP $port"
-    $rules = @(Get-NetFirewallRule -DisplayName $name -ErrorAction Ignore)
-    if ($rules.Count -eq 0) { throw "SSH cannot be assured: no '$name' rule exists." }
-    if (-not $VerifyOnly) {
-        foreach ($r in $rules) {
-            $r | Set-NetFirewallRule -Enabled True -Profile Any -ErrorAction Stop
-            $r | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress Any -ErrorAction Stop
-        }
-        $blockers = @(Get-FirewallBlockingRules -Port $port)
-        $local = @($blockers | Where-Object { "$($_.PolicyStoreSourceType)" -in @('', 'Local') })
-        foreach ($b in $local) {
-            Write-Status -Level Warning "Disabling local Block rule '$($b.DisplayName)' that overrides TCP $port" -State $State
-            Disable-NetFirewallRule -Name $b.Name -ErrorAction Stop
-        }
-    }
-    $blockers = @(Get-FirewallBlockingRules -Port $port)
-    if ($blockers.Count -gt 0) {
-        throw "SSH cannot be assured: enabled inbound Block rule(s) override TCP $port ($(($blockers | ForEach-Object { "'$($_.DisplayName)' [$($_.PolicyStoreSourceType)]" }) -join ', ')). Firewall left unrestricted."
-    }
-    $good = @($rules | Where-Object {
-        $fresh = @(Get-NetFirewallRule -Name $_.Name -ErrorAction Ignore)[0]
-        $f = $fresh | Get-NetFirewallPortFilter
-        $a = $fresh | Get-NetFirewallAddressFilter
-        $fresh -and "$($fresh.Enabled)" -eq 'True' -and "$($fresh.Action)" -eq 'Allow' -and "$($fresh.Direction)" -eq 'Inbound' -and
-            "$($f.Protocol)" -eq 'TCP' -and (@($f.LocalPort) | Where-Object { "$_" -eq "$port" }) -and
-            "$($a.RemoteAddress)" -eq 'Any'
-    })
-    if ($good.Count -eq 0) { throw "SSH cannot be assured: '$name' is not an enabled inbound Allow rule for TCP $port from any address." }
-}
 
 # ---------------------------------------------------------------------------------------------
 # Policy mode (-FirewallMode Policy): the CCDC rules and profile settings are written to the LOCAL
@@ -585,42 +507,7 @@ function Assert-FirewallPolicyMergeable {
             "$($_.AllowLocalFirewallRules)" -eq 'False' -and @($local | Where-Object { [string]$_.Name -eq $n -and "$($_.AllowLocalFirewallRules)" -eq 'False' }).Count -eq 0
         } | ForEach-Object { [string]$_.Name })
         if ($blocked.Count -gt 0) {
-            return "A domain GPO sets AllowLocalFirewallRules to False on profile(s) $($blocked -join ', ') (still in effect after a policy refresh), so rules written to the local policy would be ignored and SSH cannot be assured. Add the rules in the domain GPO instead (Add-DomainFirewallPortRule). Firewall left unchanged."
-        }
-        return $null
-    }
-}
-
-# Proves the CCDC SSH rule is effective in the ACTIVE store and no non-local Block rule overrides it.
-function Confirm-FirewallPolicySsh {
-    [CmdletBinding()]
-    param()
-    Confirm-FirewallPolicyRule -Name 'CCDC-Allow-SSH-Mgmt' -Ports @(22) -Label 'SSH'
-}
-
-# Proves a CCDC inbound allow rule (SSH, RDP or WinRM) is effective in the ACTIVE store for all of its ports.
-function Confirm-FirewallPolicyRule {
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][int[]]$Ports, [string]$Label = 'Remote access', [int]$TimeoutSeconds = $script:FirewallVerifyTimeoutSeconds)
-    $nm = $Name; $lbl = $Label; $pts = @($Ports)
-    # The active policy lags the Local GPO store, so the proof polls (with one forced refresh) until the timeout.
-    Wait-FirewallPolicyCondition -TimeoutSeconds $TimeoutSeconds -Test {
-        $name = $nm; $Label = $lbl; $Ports = $pts
-        $rule = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $name -ErrorAction Ignore)
-        if ($rule.Count -eq 0) { return "$Label cannot be assured: '$name' is not present in the active firewall policy (waited up to $TimeoutSeconds s). Firewall left unrestricted." }
-        $r = $rule[0]
-        $f = $r | Get-NetFirewallPortFilter
-        $a = $r | Get-NetFirewallAddressFilter
-        $havePorts = @($f.LocalPort | ForEach-Object { "$_" })
-        $missingPorts = @($Ports | Where-Object { $havePorts -notcontains "$_" })
-        if (-not ("$($r.Enabled)" -eq 'True' -and "$($r.Action)" -eq 'Allow' -and "$($r.Direction)" -eq 'Inbound' -and "$($f.Protocol)" -eq 'TCP' -and $missingPorts.Count -eq 0 -and "$($a.RemoteAddress)" -eq 'Any')) {
-            return "$Label cannot be assured: '$name' is not an enabled inbound Allow rule for TCP $($Ports -join '/') from any address in the active policy."
-        }
-        foreach ($port in $Ports) {
-            $blockers = @(Get-FirewallBlockingRules -Port $port | Where-Object { "$($_.PolicyStoreSourceType)" -notin @('', 'Local') })
-            if ($blockers.Count -gt 0) {
-                return "$Label cannot be assured: enabled inbound Block rule(s) override TCP $port ($(($blockers | ForEach-Object { "'$($_.DisplayName)' [$($_.PolicyStoreSourceType)]" }) -join ', ')). Firewall left unrestricted."
-            }
+            return "A domain GPO sets AllowLocalFirewallRules to False on profile(s) $($blocked -join ', ') (still in effect after a policy refresh), so rules written to the local policy would be ignored. Add the rules in the domain GPO instead (Add-DomainFirewallPortRule). Firewall left unchanged."
         }
         return $null
     }
@@ -685,6 +572,47 @@ function Get-FirewallProfileOptions {
     }
 }
 
+# "Always allowed (baseline, not asked)" line shown ahead of the profile question.
+function Write-FirewallBaselineNotice {
+    [CmdletBinding()]
+    param([object]$State = $null, [string]$SplunkAddress = '')
+    $joinedNow = [bool]($State.Context.OS -and $State.Context.OS.PSObject.Properties['IsDomainJoined'] -and $State.Context.OS.IsDomainJoined)
+    $baseScopes = @('All'); if ($joinedNow) { $baseScopes += 'DomainJoined' }; if ($SplunkAddress) { $baseScopes += 'Splunk' }
+    $baseText = @(Get-FirewallBaselinePorts -Scope $baseScopes | Group-Object Direction | ForEach-Object { "$($_.Name.ToLower()): " + ((@($_.Group | ForEach-Object { $_.Name } | Select-Object -Unique)) -join ', ') }) -join ' | '
+    Write-Status "Always allowed (baseline, not asked): $baseText" -State $State
+}
+
+# The one profile question (task 057): service profiles and remote management (SSH, RDP, WinRM) are ordinary
+# entries of ONE multi-select list (all from the catalog, none pre-selected, Enter = none = fail closed).
+# Prints the heads-up that the additional-ports question follows. Returns Profiles (remote ones included),
+# RemoteAccess (the chosen profiles flagged Remote, for the lockout safety) and IncludeOptional.
+function Read-FirewallProfileChoice {
+    [CmdletBinding()]
+    param(
+        [object]$State = $null,
+        [switch]$IncludeOptionalPorts
+    )
+    $options = @(Get-FirewallProfileOptions)
+    $includeOptional = [bool]$IncludeOptionalPorts
+    while ($true) {
+        Write-Host 'Next you will be asked whether to open any additional ports.' -ForegroundColor Cyan
+        Write-Host 'WARNING: remote access (SSH, RDP, WinRM) you do not choose is closed. If you are connected over one of them now, closing it disconnects you and you may not be able to get back in.' -ForegroundColor Yellow
+        $picked = Read-Choice -Title 'Firewall Profiles' -Prompt 'Service profiles and remote access to allow (Enter = none)' -Options $options -State $State -Multiple -AllowEmpty -AllowQuit
+        if ($null -eq $picked) { throw [System.OperationCanceledException]::new('Firewall configuration cancelled by user') }
+        $profileKeys = @(@($picked) | Where-Object { $_ })
+        $profiles = if ($profileKeys.Count -gt 0) { @(Resolve-FirewallProfileName -Name $profileKeys) } else { @() }
+        Write-Banner 'Selected' -Style Inline -State $State
+        if ($profiles.Count -gt 0) { Write-Host ($profiles -join ', ') } else { Write-Host '(none - baseline only; no remote access stays open)' }
+        if ((Read-YesNo -Message 'Is this correct (y/n)? ' -State $State) -ne 'y') { continue }
+        $optInfo = if ($profiles.Count -gt 0) { @(Get-FirewallProfilePorts -Name $profiles -IncludeOptional | Where-Object { $_.Optional }) } else { @() }
+        if ($profiles.Count -gt 0 -and $optInfo.Count -gt 0 -and -not $includeOptional) {
+            $optText = ($optInfo | ForEach-Object { "$($_.Name) $($_.Protocol) $($_.Ports -join ',') ($($_.Direction.ToLower()))" }) -join '; '
+            if ((Read-YesNo -Message "Also allow the optional extras: $optText (y/n)? " -State $State) -eq 'y') { $includeOptional = $true }
+        }
+        return [pscustomobject]@{ Profiles = @($profiles); RemoteAccess = @($profiles | Where-Object { $_ -in @(Get-FirewallRemoteProfileNames) }); IncludeOptional = $includeOptional }
+    }
+}
+
 # One flat row per port (or range) for the chosen profiles, so each gets its own CCDC-Allow-<Profile>-<Proto>-<port> rule.
 function Get-FirewallProfileRuleRows {
     [CmdletBinding()]
@@ -731,20 +659,17 @@ function Get-FirewallPolicyOutboundRules {
     return $rules.ToArray()
 }
 
-# Inbound rule specs. SSH, RDP and WinRM each get their own CCDC-Allow-*-Mgmt rule (the names the
-# domain baseline uses); the catalog's inbound baseline gets CCDC-Allow-In-<Name>-<Proto>-<port>; each chosen
+# Inbound rule specs. SSH, RDP and WinRM are ordinary profiles (CCDC-Allow-SSH-TCP-22 ...); the catalog's inbound baseline gets CCDC-Allow-In-<Name>-<Proto>-<port>; each chosen
 # profile port gets CCDC-Allow-<Profile>-<Proto>-<port> ("Allow TCP 80 (Web)"); any other typed port gets
 # CCDC-Allow-TCP-<port> displayed as "Allow TCP <port>". Each spec: Name, DisplayName, Protocol, Ports, IcmpType.
 function Get-FirewallPolicyInboundRules {
     [CmdletBinding()]
     param([int[]]$GuardPorts, [int[]]$OtherPorts = @(), [string[]]$Profiles = @(), [switch]$IncludeOptional, [bool]$DomainJoined = $false, [bool]$IsDC = $false, [switch]$IncludeBaseline)
     $specs = New-Object 'System.Collections.Generic.List[object]'
-    $mk = { param($n, $d, $proto, $ports, $icmp) [pscustomobject]@{ Name = $n; DisplayName = $d; Protocol = $proto; Ports = @($ports); IcmpType = $icmp } }
+    $mk = { param($n, $d, $proto, $ports, $icmp, $prof) [pscustomobject]@{ Name = $n; DisplayName = $d; Protocol = $proto; Ports = @($ports); IcmpType = $icmp; Profile = $prof } }
+    # -GuardPorts (the -ManagementPorts values) just selects the remote-management profiles; they are written below like any profile.
     $all = @($GuardPorts | Where-Object { $null -ne $_ } | Sort-Object -Unique)
-    $winrm = @($all | Where-Object { $_ -in 5985, 5986 })
-    if ($all -contains 22) { $specs.Add((& $mk 'CCDC-Allow-SSH-Mgmt' 'CCDC-Allow-SSH-Mgmt' 'TCP' @('22') $null)) }
-    if ($all -contains 3389) { $specs.Add((& $mk 'CCDC-Allow-RDP-Mgmt' 'CCDC-Allow-RDP-Mgmt' 'TCP' @('3389') $null)) }
-    if ($winrm.Count -gt 0) { $specs.Add((& $mk 'CCDC-Allow-WinRM-Mgmt' 'CCDC-Allow-WinRM-Mgmt' 'TCP' @($winrm | ForEach-Object { "$_" }) $null)) }
+    $Profiles = @(@($Profiles) + @(ConvertTo-FirewallRemoteProfileName -Port $all) | Where-Object { $_ } | Select-Object -Unique)
     if ($IncludeBaseline) {
         $scopes = @('All'); if ($IsDC) { $scopes += 'DC' }
         foreach ($e in @(Get-FirewallBaselinePorts -Scope $scopes -Direction Inbound)) {
@@ -754,9 +679,9 @@ function Get-FirewallPolicyInboundRules {
     }
     foreach ($r in @(Get-FirewallProfileRuleRows -Profiles $Profiles -Direction Inbound -IncludeOptional:$IncludeOptional)) {
         if ($r.Protocol -like 'ICMP*') {
-            $specs.Add((& $mk "CCDC-Allow-$($r.Profile)-$($r.Protocol)" "Allow $($r.Protocol) echo ($($r.Profile))" $r.Protocol @() $r.IcmpType))
+            $specs.Add((& $mk "CCDC-Allow-$($r.Profile)-$($r.Protocol)" "Allow $($r.Protocol) echo ($($r.Profile))" $r.Protocol @() $r.IcmpType $r.Profile))
         } else {
-            $specs.Add((& $mk "CCDC-Allow-$($r.Profile)-$($r.Protocol)-$($r.Port)" "Allow $($r.Protocol) $($r.Port) ($($r.Profile))" $r.Protocol @($r.Port) $null))
+            $specs.Add((& $mk "CCDC-Allow-$($r.Profile)-$($r.Protocol)-$($r.Port)" "Allow $($r.Protocol) $($r.Port) ($($r.Profile))" $r.Protocol @($r.Port) $null $r.Profile))
         }
     }
     $named = @(22, 3389, 5985, 5986)
@@ -805,18 +730,16 @@ function Invoke-FirewallPolicyConfiguration {
     try {
         # 1. The chosen remote-access rules (SSH first when chosen), in the Local GPO store.
         $inbound = @(Get-FirewallPolicyInboundRules -GuardPorts $GuardPorts -OtherPorts $OtherPorts -Profiles $Profiles -IncludeOptional:$IncludeOptional -DomainJoined $DomainJoined -IncludeBaseline)
-        $mgmt = @{ 'CCDC-Allow-SSH-Mgmt' = 'SSH'; 'CCDC-Allow-RDP-Mgmt' = 'RDP'; 'CCDC-Allow-WinRM-Mgmt' = 'WinRM' }
-        $ordered = @(@($inbound | Where-Object { $_.Name -eq 'CCDC-Allow-SSH-Mgmt' }) + @($inbound | Where-Object { $_.Name -ne 'CCDC-Allow-SSH-Mgmt' }))
+        $remoteNames = @(Get-FirewallRemoteProfileNames)
+        $ordered = @(@($inbound | Where-Object { $_.Profile -eq 'SSH' }) + @($inbound | Where-Object { $_.Profile -ne 'SSH' }))
         foreach ($spec in $ordered) {
             $inArgs = @{ Name = $spec.Name; DisplayName = $spec.DisplayName; Direction = 'Inbound'; Protocol = $spec.Protocol }
             if (@($spec.Ports).Count -gt 0) { $inArgs.LocalPort = @($spec.Ports) }
             if ($spec.IcmpType) { $inArgs.IcmpType = $spec.IcmpType }
             $status = Set-FirewallPolicyRule @inArgs
             $written.Add($spec.Name)
-            # 2. Prove each remote-access rule in the ACTIVE store before anything is restricted.
-            if ($mgmt.ContainsKey($spec.Name)) {
-                Confirm-FirewallPolicyRule -Name $spec.Name -Ports @($spec.Ports | ForEach-Object { [int]$_ }) -Label $mgmt[$spec.Name]
-                Write-Status -Level Success "$($mgmt[$spec.Name]) (TCP $($spec.Ports -join '/')) rule '$($spec.Name)' $($status.ToLower()) in the local policy and verified in the active policy before restricting the firewall" -State $State
+            if ($spec.Profile -and $spec.Profile -in $remoteNames) {
+                Write-Status -Level Success "$($spec.Profile) (TCP $($spec.Ports -join '/')) rule '$($spec.Name)' $($status.ToLower()) in the local policy" -State $State
             }
         }
         # 4. Outbound allows (needed because outbound becomes Block).
@@ -854,10 +777,7 @@ function Invoke-FirewallPolicyConfiguration {
         }
         # 6. Last: ignore local (persistent-store) rules and IPsec rules, as the domain baseline does.
         Set-NetFirewallProfile -PolicyStore $store -Name $script:FirewallPolicyProfiles -AllowLocalFirewallRules False -AllowLocalIPsecRules False -ErrorAction Stop
-        # 7. Re-prove the chosen remote-access rules in the active store, then read the local policy back.
-        foreach ($spec in @($inbound | Where-Object { $mgmt.ContainsKey($_.Name) })) {
-            Confirm-FirewallPolicyRule -Name $spec.Name -Ports @($spec.Ports | ForEach-Object { [int]$_ }) -Label $mgmt[$spec.Name]
-        }
+        # 7. Read the local policy back.
         $back = @(Get-NetFirewallProfile -PolicyStore $store -ErrorAction Stop)
         $badProfile = @($script:FirewallPolicyProfiles | Where-Object {
             $n = $_; $b = @($back | Where-Object { [string]$_.Name -eq $n })
@@ -869,7 +789,7 @@ function Invoke-FirewallPolicyConfiguration {
             throw "Local firewall policy read-back does not match what was written (profiles: $($badProfile -join ', '); missing rules: $($missing -join ', '))."
         }
         # 8. Last: fail closed on a re-run. CCDC-owned rules from an earlier run that this run did not write (for example
-        # CCDC-Allow-SSH-Mgmt when no remote access is chosen now) are removed, so the stored policy equals the choice.
+        # CCDC-Allow-SSH-TCP-22 when no remote access is chosen now) are removed, so the stored policy equals the choice.
         # This only removes; it never opens anything.
         $stale = @($haveNames | Where-Object { $_ -like 'CCDC-*' -and $written -notcontains $_ })
         foreach ($n in $stale) { Remove-NetFirewallRule -PolicyStore $store -Name $n -ErrorAction Stop }
@@ -897,10 +817,10 @@ function Test-FirewallPolicyPersisted {
     }
     $names = @(Get-NetFirewallRule -PolicyStore $script:FirewallPolicyStore -ErrorAction Stop | ForEach-Object { [string]$_.Name })
     $chosen = @($ManagementPorts | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ })
-    $want = @(Get-FirewallPolicyInboundRules -GuardPorts $chosen | Where-Object { $_.Name -in 'CCDC-Allow-SSH-Mgmt', 'CCDC-Allow-RDP-Mgmt', 'CCDC-Allow-WinRM-Mgmt' })
+    $remoteNames = @(Get-FirewallRemoteProfileNames)
+    $want = @(Get-FirewallPolicyInboundRules -GuardPorts $chosen | Where-Object { $_.Profile -and $_.Profile -in $remoteNames })
     foreach ($spec in $want) {
         if ($names -notcontains $spec.Name) { $problems.Add("rule $($spec.Name) missing from the local policy"); continue }
-        try { Confirm-FirewallPolicyRule -Name $spec.Name -Ports @($spec.Ports | ForEach-Object { [int]$_ }) -Label ($spec.Name -replace '^CCDC-Allow-|-Mgmt$', '') } catch { $problems.Add($_.Exception.Message) }
     }
     return @($problems)
 }

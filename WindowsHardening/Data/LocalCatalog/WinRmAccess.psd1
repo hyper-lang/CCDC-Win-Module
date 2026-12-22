@@ -1,12 +1,12 @@
 @{
-    # Disposition of frozen step 9 (module Remove-RemoteManagement), WinRM part. Only AllowAutoConfig is a catalog entry.
+    # Disposition of frozen step 9 (removed Remove-RemoteManagement, task 039), WinRM part. Only AllowAutoConfig is a catalog entry.
     # Everything else the module step does is a DIRECT, non-entry mechanism (task 11 consumes this list):
     #   1. Listeners: Disable-PSRemoting, then all WSMan:\localhost\Listener items removed.
     #   2. Service startup change: WinRM stopped and set to Disabled.
     #   3. Firewall rule cleanup: rules matching 'WinRM|Windows Remote Management' (5985/5986) removed unless
     #      -SkipFirewallRules (which also skips Disable-PSRemoting). Firewall channel, not bulk policy.
-    #   4. RemoteRegistry stop/disable and Telnet client removal run in the same function with NO Skip switch tied to
-    #      WinRM; direct, not gated by this section.
+    #   4. RemoteRegistry stop/disable and Telnet client removal are now handled by
+    #      CommonBaseline.RemoteRegistryDisabled and Disable-LegacyRemoteTools (task 059); not gated by this section.
     #   5. Direct RDP registry writes, TermService stop and the sshd disable belong to the RDP/SSH parts (see
     #      RdpAccess.psd1). The local path must always pass -SkipSSH so SSH22 operator access is never cut.
     #   When this section is not selected the local path passes -SkipWinRM to the module step.

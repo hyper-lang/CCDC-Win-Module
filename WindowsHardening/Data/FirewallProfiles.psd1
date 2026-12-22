@@ -1,6 +1,6 @@
 @{
     # Single source of truth for the LOCAL firewall hardening port catalog: the baseline that
-    # is always allowed, the management ports (prompt-only), the service profiles the operator
+    # is always allowed, the service profiles (remote management included) the operator
     # can pick, and a label for every port shown. Literal-only (Import-PowerShellDataFile safe).
     # Read it through Get-FirewallProfileCatalog (Private/FirewallProfiles.ps1), never directly.
     #
@@ -14,6 +14,7 @@
     #   Ports     array of strings; a range is 'low-high'. Omitted for ICMP.
     #   IcmpType  ICMP entries only (8 = IPv4 echo request, 128 = IPv6 echo request)
     #   Scope     Baseline only: All | DomainJoined | DC | Splunk
+    #   Remote    Profile level: $true = remote management (lockout safety only; see below)
     #   Optional  Profile entries only: $true = offered as an extra, not applied by default
     #   Note      free text for maintainers
     Version = 1
@@ -55,13 +56,6 @@
             @{ Name = 'Splunk forwarding'; Protocol = 'TCP'; Ports = @('9997'); Scope = 'Splunk' }
             @{ Name = 'Splunk web'; Protocol = 'TCP'; Ports = @('8000'); Scope = 'Splunk' }
         )
-    }
-
-    # Remote access. NOT a profile: prompt-only, default none, fails closed.
-    Management = @{
-        SSH   = @{ Protocol = 'TCP'; Ports = @('22') }
-        RDP   = @{ Protocol = 'TCP'; Ports = @('3389') }
-        WinRM = @{ Protocol = 'TCP'; Ports = @('5985', '5986') }
     }
 
     Profiles = @{
@@ -124,6 +118,21 @@
                 @{ Name = 'ICMPv4 echo'; Protocol = 'ICMPv4'; IcmpType = 8 }
                 @{ Name = 'ICMPv6 echo'; Protocol = 'ICMPv6'; IcmpType = 128 }
             )
+        }
+        # Remote management: ordinary profiles (same list, same selection, same rules). Remote = $true
+        # marks them only for the lockout safety (the SSH-assurance check and the RDP/WinRM close-down
+        # when not chosen). Never pre-selected; choosing none closes all remote access.
+        SSH = @{
+            Order = 11; Label = 'Remote access: SSH'; Scored = $false; Remote = $true
+            Inbound = @( @{ Name = 'SSH'; Protocol = 'TCP'; Ports = @('22') } )
+        }
+        RDP = @{
+            Order = 12; Label = 'Remote access: Remote Desktop'; Scored = $false; Remote = $true
+            Inbound = @( @{ Name = 'RDP'; Protocol = 'TCP'; Ports = @('3389') } )
+        }
+        WinRM = @{
+            Order = 13; Label = 'Remote access: WinRM/PowerShell remoting'; Scored = $false; Remote = $true
+            Inbound = @( @{ Name = 'WinRM'; Protocol = 'TCP'; Ports = @('5985', '5986') } )
         }
     }
 

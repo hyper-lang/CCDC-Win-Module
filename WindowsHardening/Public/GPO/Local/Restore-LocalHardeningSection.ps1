@@ -37,17 +37,23 @@ function Restore-LocalHardeningSection {
         Operator-supplied LGPO.exe for security template restore. Never downloaded here.
     .PARAMETER PolicyPath
         Machine Registry.pol path override (tests and lab).
+    .PARAMETER Force
+        Skip the confirmation question. The command is ConfirmImpact Medium, so it does not prompt by default under
+        the normal preference either (unattended runs never hang); -Confirm still asks and -WhatIf still previews.
+        A value under CurrentControlSet\Services\<name> that defines the service (for example DependOnService) is
+        never deleted, even when the capture recorded it as absent.
     .EXAMPLE
         Restore-LocalHardeningSection -BackupPath C:\Windows\Logs\Hardening\LocalBackup\LocalHardening_20261211T120000Z -Section CommonBaseline -WhatIf
     .EXAMPLE
         Restore-LocalHardeningSection -BackupPath $folder -Section SmbAccess,FirewallBaseline -LgpoPath C:\Tools\LGPO.exe
     #>
-    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     param(
         [Parameter(Mandatory = $true)][string]$BackupPath,
         [Parameter(Mandatory = $true)][string[]]$Section,
         [string]$LgpoPath,
-        [string]$PolicyPath
+        [string]$PolicyPath,
+        [switch]$Force
     )
 
     $plan = Read-LocalRestoreCapture -BackupPath $BackupPath -Section $Section
@@ -64,7 +70,7 @@ function Restore-LocalHardeningSection {
     if ($actions.Count -eq 0) { return [pscustomobject]$result }
 
     $description = "Restore section(s) $($result.Sections -join ', ') from '$($plan.BackupPath)':`n  " + ($actions -join "`n  ")
-    if (-not $PSCmdlet.ShouldProcess($plan.BackupPath, $description)) { return [pscustomobject]$result }
+    if (-not $Force -and -not $PSCmdlet.ShouldProcess($plan.BackupPath, $description)) { return [pscustomobject]$result }
 
     $lgpo = $null
     if ($plan.Security.Count -gt 0) {
@@ -124,6 +130,7 @@ function Restore-LocalHardeningSection {
         $stage = 'live registry values'
         foreach ($t in $plan.Targets) {
             if ($t.Live.Exists) { Set-LocalRestoreRegistryValue -Key $t.Key -ValueName $t.ValueName -Kind $t.Live.Kind -Value $t.Live.Value }
+            elseif (Test-LocalRestoreProtectedValue -Key $t.Key -ValueName $t.ValueName) { Write-Warning "Kept $($t.Key)\$($t.ValueName): it was captured as absent but a service definition value is never deleted." }
             else { Remove-LocalRestoreRegistryValue -Key $t.Key -ValueName $t.ValueName }
         }
         $done.Add("live values ($($plan.Targets.Count))")

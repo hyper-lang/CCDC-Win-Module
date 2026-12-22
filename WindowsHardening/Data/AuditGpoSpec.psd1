@@ -77,9 +77,6 @@
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security'; Name = 'MaxSize'; Type = 'DWord'; Value = 1048576; Scope = 'All'; Rows = @(1) }
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\System'; Name = 'MaxSize'; Type = 'DWord'; Value = 262144; Scope = 'All'; Rows = @(1) }
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\Application'; Name = 'MaxSize'; Type = 'DWord'; Value = 262144; Scope = 'All'; Rows = @(1) }
-        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile'; Name = 'EnableFirewall'; Type = 'DWord'; Value = 1; Scope = 'All'; Rows = @(45) }
-        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\PrivateProfile'; Name = 'EnableFirewall'; Type = 'DWord'; Value = 1; Scope = 'All'; Rows = @(45) }
-        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\PublicProfile'; Name = 'EnableFirewall'; Type = 'DWord'; Value = 1; Scope = 'All'; Rows = @(45) }
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'; Name = 'LogDroppedPackets'; Type = 'DWord'; Value = 1; Scope = 'All'; Rows = @(46) }
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'; Name = 'LogSuccessfulConnections'; Type = 'DWord'; Value = 1; Scope = 'All'; Rows = @(46) }
         @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'; Name = 'LogFileSize'; Type = 'DWord'; Value = 32767; Scope = 'All'; Rows = @(46) }
@@ -307,6 +304,8 @@
     # Needed rows NOT delivered by this authoring task's backups. Never silently dropped: each carries a reason and
     # the delivery that must be added later (or the external owner).
     PendingRows = @(
+        @{ Row = 45; Reason = 'Windows Defender Firewall state (EnableFirewall) is owned by the domain firewall baseline GPO (Domain Allow AD + Core + Default Block); the auditing GPOs must not set it, so it is configured in one place only.'
+           Next = 'Externally owned: delivered by the domain firewall baseline GPO (Link-DomainFirewallGpo). Do not add EnableFirewall to this spec. Firewall logging (row 46) stays here until it is decided whether the firewall baseline should own it too.' }
         @{ Row = 49; Reason = 'Tamper Protection is not configurable by on-premises GPO (Defender portal / Intune / security management only).'
            Next = 'Externally managed: enable it in the Microsoft Defender portal (Settings > Endpoints > Advanced features, or the Intune/Security Management endpoint security policy) for onboarded servers, verify device health there, and record the prior state in the same console for rollback; nothing in these GPOs sets it.' }
         @{ Row = 53; Reason = 'Central ETW/WEF collection is gated on an approved collector, subscription and provider/channel list; no collector endpoint is known, so no SubscriptionManager value is written and no ETW provider is enabled.'

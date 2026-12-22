@@ -7,7 +7,7 @@
 # Missing Data files are pulled from the product repo's Data folder (base URL: Data/Distribution.psd1).
 # No trailing slash: callers append "/<file>".
 $script:CcdcRepoUrl = "$script:CcdcBaseUrl/WindowsHardening/Data"
-$script:RequiredFiles = @('patchURLs.json', 'wordlist.txt')
+$script:RequiredFiles = @('wordlist.txt')
 
 function Initialize-Context {
     [CmdletBinding()]

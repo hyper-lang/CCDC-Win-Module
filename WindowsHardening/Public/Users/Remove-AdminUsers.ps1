@@ -68,6 +68,8 @@ function Remove-AdminUsers {
         } else {
             Write-Status "Cleaning local Administrators group" -State $State
 
+            # ccdcuser1 is exempt for RE-RUNS: Invoke-LocalHardening removes admins before it creates the CCDC users,
+            # so on a first run ccdcuser1 does not exist yet.
             $ExclusionList = @("Administrator", "ccdcuser1")
 
             try {
