@@ -177,9 +177,6 @@ function Invoke-WindowsHardening {
         [switch]$PreserveManagementPort
     )
 
-    # A stray click in a QuickEdit console freezes output; turn it off before anything else (idempotent, never fatal).
-    Stop-ScreenFreeze
-
     $bound = $PSBoundParameters
     $isSupplied = { param([string]$Name) $bound.ContainsKey($Name) -and -not ($bound[$Name] -is [switch] -and -not $bound[$Name].IsPresent) }
 

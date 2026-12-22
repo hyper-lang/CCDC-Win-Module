@@ -97,7 +97,7 @@ WindowsHardening/
 │   │                Test-IsAdministrator, Test-IsDomainController, Test-HostAddress,
 │   │                Get-OperatingSystemInfo, Invoke-HardeningOperation, ConvertTo-PortList,
 │   │                Set-RegistryValue, Get-FileFromUrl, New-Password,
-│   │                ConvertTo-WordIndex, Stop-ScreenFreeze
+│   │                ConvertTo-WordIndex
 │   └── Inject/      Install-Edge
 ├── Data/            FirewallProfiles.psd1 (port catalog and labels), patchURLs.json, wordlist.txt
 └── Dev/             Development-only functions and installers

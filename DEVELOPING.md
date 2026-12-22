@@ -634,7 +634,6 @@ if ($null -eq $ports) { return }   # Q
 | `Get-FileFromUrl -Url -OutputPath` | `Helpers/` | Downloads over TLS 1.2 with the progress bar hidden; returns `$true` / `$false` |
 | `New-Password` / `ConvertTo-WordIndex` | `Helpers/` | Zulu's deterministic passwords: MD5 of seed + username, mapped onto `wordlist.txt`. **Don't change the algorithm or the wordlist.** Teammates regenerate the same passwords on other machines |
 | `Test-IsAdministrator` | `Helpers/` | Whether the session is elevated |
-| `Stop-ScreenFreeze` | `Helpers/` | Turns off console QuickEdit so a click cannot freeze the run. Called first in `Invoke-WindowsHardening`. Idempotent, never throws, no-op without a console or off Windows |
 | `Test-HostAddress -Address` | `Helpers/` | Whether a string is a full IPv4 address, an IPv6 address or a host name. Stricter than `[ipaddress]::TryParse`, which accepts `"10"` |
 | `Test-Prerequisites` | `Helpers/` | Pre-flight: admin (throws if not), OS and PowerShell version (warnings) |
 | `Get-FirewallProfileOptions` (private) | `Network/Set-FirewallConfiguration.ps1` | The catalog profiles as `Read-Choice` options (Key = number, Value = profile name); the local firewall flow is baseline (not asked) -> profiles -> remote access -> additional ports |

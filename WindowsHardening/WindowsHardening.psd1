@@ -96,7 +96,6 @@
         'Test-IsAdministrator'
         'ConvertTo-PortList'
         'Test-HostAddress'
-        'Stop-ScreenFreeze'
 
         # -- Dev/ - experimental ---------------------------------------------
         'Install-HardeningKitty'
