@@ -413,6 +413,7 @@ function Invoke-DomainHardening {
 
     $State.NextStepLabel = 'Domain 9/16'
     Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
+    Link-DomainUserRightsGpo -State $State -StepLabel 'Domain 9/16'
 
     # Best-effort local Defender enable on this DC, attempted only after the Defender Baseline GPO link step above.
     # Enable-Defender defaults to -Mode Audit and stands down when another AV is active; a skip or failure is
@@ -432,6 +433,9 @@ function Invoke-DomainHardening {
         $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
         Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 9/16' -ExclusionPath $AsrExclusionPath
     }
+
+    # IPv6 containment GPO (same eight CCDC-IPv6-* rules as the local firewall), every domain computer, no skip switch.
+    Link-DomainIpv6BlockGpo -State $State -StepLabel 'Domain 9/16'
 
     foreach ($definition in $roleDefinitions) {
         $roleKey = $definition.Role

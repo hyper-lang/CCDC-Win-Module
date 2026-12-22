@@ -2,7 +2,7 @@
     # Opt-in strict authentication values split out of the common baseline (candidates C6-C9, C11, C12, task 10).
     # They cannot live in CommonBaseline (Gate None holds only Default Enabled entries); the operator passes the
     # StrictAuth switch to apply them. Every value can break scored-service clients, so none is a default.
-    # C10 (RunAsPPL) is in LsaProtection because it needs a reboot and has a UEFI-lock caveat.
+    # C10 (RunAsPPL) is in LsaProtection (default-on since task 044) because it needs a reboot and has a UEFI-lock caveat.
     Id                = 'CommonBaselineStrict'
     DisplayName       = 'CCDC v1 Local Common Baseline (Strict)'
     Title             = 'Common Baseline (Strict)'

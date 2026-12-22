@@ -286,6 +286,7 @@ function Import-CcdcGpo {
     $serverParams = @{}
     if ($Server) { $serverParams.Server = $Server }
     $rpcRule = $null
+    $inboundRpcScope = @()
     if ($draftName -in 'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline') {
         $domain = Get-ADDomain @serverParams -ErrorAction Stop
         if (-not $Server) { $serverParams.Server = $domain.PDCEmulator }
@@ -299,6 +300,9 @@ function Import-CcdcGpo {
             $rpcRule.Name = 'CCDC-DC-RPC-Out'
             $rpcRule.DisplayName = 'CCDC RPC to domain controllers (TCP-Out)'
             $rpcRule.RemoteAddress = @(Get-CcdcGpoRpcAddress -Role DC @serverParams)
+            # Inbound RPC on DCs: the built-in allow rules already say LocalSubnet; add the DC IPs
+            # so DCs on other subnets still reach each other. Never a second, wider rule.
+            $inboundRpcScope = @('LocalSubnet') + @($rpcRule.RemoteAddress)
         } else {
             $rpcRule.Name = 'CCDC-ADCS-Enrollment-RPC-Out'
             $rpcRule.DisplayName = 'CCDC AD CS Enrollment RPC (TCP-Out)'
@@ -321,29 +325,154 @@ function Import-CcdcGpo {
         }
         $policyStore = "$($domain.DNSRoot)\$TargetName"
 
+        $sessionFailure = $null
         if ($supportsGpoSession) {
-            $gpoSession = Open-NetGPO -PolicyStore $policyStore `
-                -DomainController $serverParams.Server -ErrorAction Stop
-            if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
-            if ($rpcRule.RemoteAddress.Count -gt 0) {
-                Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
-            } else {
-                # Remove the placeholder rule that Import-GPO restored from the backup.
-                Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
-                Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+            try {
+                $gpoSession = Open-NetGPO -PolicyStore $policyStore `
+                    -DomainController $serverParams.Server -ErrorAction Stop
+                if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
+                if ($rpcRule.RemoteAddress.Count -gt 0) {
+                    Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
+                    if ($inboundRpcScope.Count -gt 0) {
+                        Set-CcdcGpoInboundRpcScope -GpoName $TargetName -RemoteAddress $inboundRpcScope -GPOSession $gpoSession
+                    }
+                } else {
+                    # Remove the placeholder rule that Import-GPO restored from the backup.
+                    Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
+                    Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+                }
+                Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
+            } catch {
+                # Windows Server 2016/2019 reject edits to the imported v2.31 rules (error 1306, revision mismatch).
+                # Nothing was saved; the unsaved session is dropped and the edit is redone through the GPO's registry policy.
+                $sessionFailure = $_.Exception.Message
+                $gpoSession = $null
+                Write-Warning "Editing firewall rules in '$TargetName' through the NetSecurity session failed ($sessionFailure); writing the rule entries into the GPO registry policy instead."
             }
-            Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
-        } else {
-            if ($rpcRule.RemoteAddress.Count -gt 0) {
-                Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule
-            } else {
-                # Remove the placeholder rule that Import-GPO restored from the backup.
-                Remove-NetFirewallRule -PolicyStore $policyStore -Name $rpcRule.Name -ErrorAction Stop
-                Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+        }
+        if (-not $supportsGpoSession -or $sessionFailure) {
+            try {
+                if ($rpcRule.RemoteAddress.Count -gt 0) {
+                    Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule
+                    if ($inboundRpcScope.Count -gt 0) {
+                        Set-CcdcGpoInboundRpcScope -GpoName $TargetName -RemoteAddress $inboundRpcScope
+                    }
+                } else {
+                    # Remove the placeholder rule that Import-GPO restored from the backup.
+                    try { Remove-NetFirewallRule -PolicyStore $policyStore -Name $rpcRule.Name -ErrorAction Stop }
+                    catch { Remove-CcdcGpoFirewallRuleRegistry -GpoName $TargetName -RuleName $rpcRule.Name }
+                    Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+                }
+            } catch {
+                # Never fail the whole link step over the address scope; the baseline keeps its safe placeholder/LocalSubnet values.
+                Write-Warning "Could not set the RPC remote addresses in '$TargetName' on this Windows build: $($_.Exception.Message). The GPO keeps its imported values (outbound placeholder 192.0.2.254, inbound LocalSubnet); add the domain controller addresses by hand."
             }
         }
     }
     return (Get-GPO -Name $TargetName @serverParams -ErrorAction Stop)
+}
+
+$script:CcdcDcInboundRpcRuleNames = @('ADDS-RPC-TCP-In', 'ADDS-RPCEPMAP-TCP-In', 'DNSSrv-RPC-TCP-In')
+
+function Set-CcdcGpoInboundRpcScope {
+    # Rewrites RemoteAddress on the DC baseline's existing inbound RPC allow rules
+    # (LocalSubnet -> LocalSubnet + DC IPs). Edits in place; creates no rule.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$GpoName,
+        [Parameter(Mandatory=$true)][string[]]$RemoteAddress,
+        [string]$GPOSession
+    )
+
+    if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
+    $store = if ($GPOSession) { @{ GPOSession = $GPOSession } } else {
+        @{ PolicyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName" }
+    }
+    foreach ($ruleName in $script:CcdcDcInboundRpcRuleNames) {
+        $present = Get-NetFirewallRule @store -Name $ruleName -ErrorAction Ignore
+        if (-not $present -and -not $GPOSession -and (Get-CcdcGpoFirewallRuleRegistryValue -GpoName $GpoName -RuleName $ruleName)) { $present = $true }
+        if (-not $present) {
+            throw "Cannot scope inbound RPC in '$GpoName': rule '$ruleName' is missing from the imported baseline."
+        }
+        try {
+            Set-NetFirewallRule @store -Name $ruleName -RemoteAddress $RemoteAddress -ErrorAction Stop
+        } catch {
+            if ($GPOSession) { throw }
+            Set-CcdcGpoFirewallRuleAddressRegistry -GpoName $GpoName -RuleName $ruleName -RemoteAddress $RemoteAddress
+        }
+    }
+}
+
+# Reads the scope of the DC inbound RPC rules from the places Windows exposes, keeping Group Policy copies and local
+# copies apart (task 048b-r4). r3 lab evidence: the GPO registry value was correct on dc2016/2019/2022 but the r3
+# reader printed Any. Root cause (the reader, not the policy): a DC carries the role's built-in LOCAL rule with the same
+# Name as the GPO rule, and the r3 reader joined on the rule name only. (a) Get-NetFirewallAddressFilter
+# -AssociatedNetFirewallRule resolves by name and returned the first (local, Any) copy for both rows, and (b) the COM
+# collection HNetCfg.FwPolicy2.Rules holds the local policy rules, not the Group Policy ones, so a name match returned the
+# local rule (Any); on dc2016 the GP row matched nothing ({}). The enforced scope is the Group Policy copy while local
+# rule merging is off (the baseline sets AllowLocalPolicyMerge=false), so this reader (1) lists ALL ActiveStore address
+# filters once and separates them by PolicyStoreSourceType, (2) reports whether local rules can still merge, (3) shows
+# the COM local rule labelled as such, and (4) adds the netsh monitor view (enforced rules, with their source).
+function ConvertFrom-CcdcFirewallComAddress {
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$RemoteAddresses)
+    if ([string]::IsNullOrWhiteSpace($RemoteAddresses) -or $RemoteAddresses -eq '*') { return @('Any') }
+    $out = foreach ($a in ($RemoteAddresses -split ',')) {
+        $a = $a.Trim()
+        if (-not $a) { continue }
+        # COM prints a single host as 192.0.2.22/255.255.255.255; normalise to the bare address.
+        if ($a -match '^(?<ip>\d{1,3}(\.\d{1,3}){3})/255\.255\.255\.255$') { $Matches['ip'] } else { $a }
+    }
+    return @($out)
+}
+
+function Get-CcdcNetshFirewallMonitorRule {
+    [CmdletBinding()]
+    param()
+    $lines = @(& netsh advfirewall monitor show firewall rule name=all dir=in 2>$null)
+    $rules = New-Object 'System.Collections.Generic.List[object]'
+    $cur = $null
+    foreach ($l in $lines) {
+        if ($l -match '^Rule Name:\s+(?<v>.+?)\s*$') { if ($cur) { $rules.Add([pscustomobject]$cur) }; $cur = [ordered]@{ Name = $Matches['v']; Source = ''; RemoteIP = ''; LocalPort = '' } }
+        elseif ($cur -and $l -match '^Rule Source:\s+(?<v>.+?)\s*$') { $cur.Source = $Matches['v'] }
+        elseif ($cur -and $l -match '^RemoteIP:\s+(?<v>.+?)\s*$') { $cur.RemoteIP = $Matches['v'] }
+        elseif ($cur -and $l -match '^LocalPort:\s+(?<v>.+?)\s*$') { $cur.LocalPort = $Matches['v'] }
+    }
+    if ($cur) { $rules.Add([pscustomobject]$cur) }
+    return $rules.ToArray()
+}
+
+function Get-CcdcEffectiveRpcScope {
+    [CmdletBinding()]
+    param(
+        [string[]]$RuleName = $script:CcdcDcInboundRpcRuleNames,
+        [object]$FirewallPolicy
+    )
+    if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
+    if (-not $FirewallPolicy) { $FirewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2 }
+    $comRules = @($FirewallPolicy.Rules)
+    $allFilters = @(Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Ignore)
+    $merge = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Ignore | ForEach-Object { '{0}={1}' -f $_.Name, $_.AllowLocalFirewallRules }) -join ';'
+    $netsh = @(try { Get-CcdcNetshFirewallMonitorRule } catch { @() })
+    foreach ($name in $RuleName) {
+        $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $name -ErrorAction Ignore)
+        $display = @($rules | ForEach-Object { [string]$_.DisplayName } | Where-Object { $_ } | Select-Object -Unique)
+        $mine = @($allFilters | Where-Object { [string]$_.InstanceID -eq $name })
+        $gp = @($mine | Where-Object { [string]$_.PolicyStoreSourceType -match 'GroupPolicy|^2$' })
+        $local = @($mine | Where-Object { [string]$_.PolicyStoreSourceType -notmatch 'GroupPolicy|^2$' })
+        $fmt = { param($f) @($f | ForEach-Object { (@($_.RemoteAddress) | ForEach-Object { [string]$_ }) -join ',' }) }
+        $com = @($comRules | Where-Object { ($display -contains $_.Name -or $_.Name -eq $name) -and $_.Direction -eq 1 -and $_.Protocol -eq 6 })
+        $viaCom = @($com | ForEach-Object { (ConvertFrom-CcdcFirewallComAddress -RemoteAddresses $_.RemoteAddresses) -join ',' })
+        $mon = @($netsh | Where-Object { $display -contains $_.Name -or $_.Name -eq $name } | ForEach-Object { '{0} [{1}]' -f $_.RemoteIP, $_.Source })
+        [pscustomobject]@{
+            RuleName             = $name
+            ActiveGroupPolicy    = @(& $fmt $gp)
+            ActiveLocal          = @(& $fmt $local)
+            LocalMerge           = $merge
+            ComLocalRule         = $viaCom
+            NetshMonitor         = $mon
+        }
+    }
 }
 
 function Get-CcdcGpoRpcAddress {
@@ -529,10 +658,112 @@ function Set-CcdcGpoFirewallRule {
     $store = if ($GPOSession) { @{ GPOSession = $GPOSession } } else {
         @{ PolicyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName" }
     }
-    if (Get-NetFirewallRule @store -Name $Rule.Name -ErrorAction Ignore) {
-        Remove-NetFirewallRule @store -Name $Rule.Name -ErrorAction Stop
+    try {
+        if (Get-NetFirewallRule @store -Name $Rule.Name -ErrorAction Ignore) {
+            Remove-NetFirewallRule @store -Name $Rule.Name -ErrorAction Stop
+        }
+        New-NetFirewallRule @store -Action Allow -Enabled True @Rule -ErrorAction Stop | Out-Null
+    } catch {
+        # Windows Server 2016/2019 refuse to edit rules stored as v2.31 (error 1306). A session caller handles its own fallback.
+        if ($GPOSession) { throw }
+        Write-Warning "NetSecurity could not write rule '$($Rule.Name)' in '$GpoName' ($($_.Exception.Message)); writing it into the GPO registry policy instead."
+        Set-CcdcGpoFirewallRuleRegistry -GpoName $GpoName -Rule $Rule
     }
-    New-NetFirewallRule @store -Action Allow -Enabled True @Rule -ErrorAction Stop | Out-Null
+}
+
+# ---- registry-policy fallback for firewall rules (works on every Windows Server build) ----------------------------
+# A GPO stores each firewall rule as a REG_SZ under HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules,
+# value name = rule name, data = 'v2.31|Action=Allow|Active=TRUE|Dir=Out|Protocol=6|RPort=135|RA4=192.0.2.1|Name=...|'.
+# Set-GPRegistryValue writes it and bumps the GPO version, without the NetSecurity revision check behind error 1306.
+$script:CcdcFirewallRulesKey = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules'
+
+function Get-CcdcGpoRegistryTarget {
+    [CmdletBinding()]
+    param()
+    $domain = Get-ADDomain -ErrorAction Stop
+    return @{ Domain = [string]$domain.DNSRoot; Server = [string]$domain.PDCEmulator }
+}
+
+function Get-CcdcGpoFirewallRuleRegistryValue {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$GpoName, [Parameter(Mandatory=$true)][string]$RuleName)
+    $target = Get-CcdcGpoRegistryTarget
+    $v = Get-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName $RuleName -ErrorAction Ignore
+    if ($null -eq $v) { return $null }
+    return [string]$v.Value
+}
+
+# Splits remote addresses into RA4/RA6 tokens: keywords (LocalSubnet, ...) go in both lists, IPv6 in RA6, the rest in RA4.
+function ConvertTo-CcdcFirewallAddressTokens {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string[]]$RemoteAddress)
+    $keywords = 'LocalSubnet', 'DNS', 'DHCP', 'WINS', 'DefaultGateway', 'Internet', 'Intranet', 'IntranetRemoteAccess', 'PlayToDevice'
+    $ra4 = New-Object 'System.Collections.Generic.List[string]'
+    $ra6 = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($a in @($RemoteAddress | Where-Object { $_ } | ForEach-Object { "$_".Trim() } | Select-Object -Unique)) {
+        $kw = @($keywords | Where-Object { $_ -ieq $a })
+        if ($kw.Count -gt 0) { $ra4.Add($kw[0]); $ra6.Add($kw[0]) }
+        elseif ($a.Contains(':')) { $ra6.Add($a) }
+        else { $ra4.Add($a) }
+    }
+    return @(@($ra4 | ForEach-Object { "RA4=$_" }) + @($ra6 | ForEach-Object { "RA6=$_" }))
+}
+
+# Replaces every RA4/RA6 token of a rule string with the given addresses (new tokens go before Name=).
+function Set-CcdcFirewallRuleStringAddress {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$RuleString, [Parameter(Mandatory=$true)][string[]]$RemoteAddress)
+    $tokens = @($RuleString -split '\|' | Where-Object { $_ -ne '' -and $_ -notmatch '^RA[46]=' })
+    $new = @(ConvertTo-CcdcFirewallAddressTokens -RemoteAddress $RemoteAddress)
+    $nameAt = -1
+    for ($i = 0; $i -lt $tokens.Count; $i++) { if ($tokens[$i] -like 'Name=*') { $nameAt = $i; break } }
+    $out = if ($nameAt -ge 0) { @($tokens[0..($nameAt - 1)]) + $new + @($tokens[$nameAt..($tokens.Count - 1)]) } else { @($tokens) + $new }
+    return (($out | Where-Object { $_ }) -join '|') + '|'
+}
+
+# Builds a whole allow-rule string from New-NetFirewallRule-style parameters (Direction, Protocol, ports, addresses).
+function ConvertTo-CcdcFirewallRuleString {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][hashtable]$Rule)
+    $proto = switch -Regex ([string]$Rule.Protocol) { '^TCP$' { '6' } '^UDP$' { '17' } '^\d+$' { [string]$Rule.Protocol } default { throw "Unsupported protocol '$($Rule.Protocol)' for a registry firewall rule." } }
+    $dir = if ([string]$Rule.Direction -eq 'Inbound') { 'In' } else { 'Out' }
+    $t = New-Object 'System.Collections.Generic.List[string]'
+    $t.Add('v2.31'); $t.Add('Action=Allow'); $t.Add('Active=TRUE'); $t.Add("Dir=$dir"); $t.Add("Protocol=$proto")
+    foreach ($pair in @(@('LocalPort', 'LPort'), @('RemotePort', 'RPort'))) {
+        $ports = @($Rule[$pair[0]] | Where-Object { $_ })
+        $single = @($ports | Where-Object { "$_" -notmatch '-' }); $range = @($ports | Where-Object { "$_" -match '-' })
+        foreach ($p in $single) { $t.Add("$($pair[1])=$p") }
+        if ($range.Count -gt 0) { $t.Add("$($pair[1])2_10=$($range -join ',')") }
+    }
+    $disp = if ($Rule.DisplayName) { [string]$Rule.DisplayName } else { [string]$Rule.Name }
+    $str = ($t -join '|') + '|Name=' + $disp + '|'
+    if ($Rule.RemoteAddress) { $str = Set-CcdcFirewallRuleStringAddress -RuleString $str -RemoteAddress @($Rule.RemoteAddress) }
+    return $str
+}
+
+function Set-CcdcGpoFirewallRuleRegistry {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$GpoName, [Parameter(Mandatory=$true)][hashtable]$Rule)
+    $target = Get-CcdcGpoRegistryTarget
+    $value = ConvertTo-CcdcFirewallRuleString -Rule $Rule
+    Set-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName ([string]$Rule.Name) -Type String -Value $value -ErrorAction Stop | Out-Null
+}
+
+function Set-CcdcGpoFirewallRuleAddressRegistry {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$GpoName, [Parameter(Mandatory=$true)][string]$RuleName, [Parameter(Mandatory=$true)][string[]]$RemoteAddress)
+    $current = Get-CcdcGpoFirewallRuleRegistryValue -GpoName $GpoName -RuleName $RuleName
+    if (-not $current) { throw "Cannot scope rule '$RuleName' in '$GpoName': it is not in the GPO registry policy." }
+    $target = Get-CcdcGpoRegistryTarget
+    $value = Set-CcdcFirewallRuleStringAddress -RuleString $current -RemoteAddress $RemoteAddress
+    Set-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName $RuleName -Type String -Value $value -ErrorAction Stop | Out-Null
+}
+
+function Remove-CcdcGpoFirewallRuleRegistry {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$GpoName, [Parameter(Mandatory=$true)][string]$RuleName)
+    $target = Get-CcdcGpoRegistryTarget
+    Remove-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName $RuleName -ErrorAction Stop | Out-Null
 }
 
 function Remove-CcdcBroadWebEgress {
@@ -605,6 +836,70 @@ $script:CcdcServiceRoleDraftNames = @{
     MySQLMariaDB = 'CCDC v1 MySQL-MariaDB Ports'
 }
 
+function Get-CcdcGptTmplLine {
+    # Returns the lines of a GptTmpl.inf (or a new template header). The [Version] signature must be exactly
+    # "$CHICAGO$" or secedit rejects the file as corrupted and SceCli logs 1001 on every refresh. A template
+    # left behind with the old truncated signature "$CHICAGO" is repaired here.
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$InfPath)
+    if (Test-Path -LiteralPath $InfPath) {
+        $lines = @(Get-Content -LiteralPath $InfPath)
+    } else {
+        $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1')
+    }
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*signature\s*=\s*"\$CHICAGO\$?"\s*$') { $lines[$i] = 'signature="$CHICAGO$"' }
+    }
+    return $lines
+}
+
+function Set-CcdcGptTmplLineValue {
+    # Pure: returns template lines with "Name = Value" set inside [Section]. Idempotent. Section headers are
+    # matched case-insensitively and trimmed; if the section appears more than once (a file written twice by an
+    # earlier version) the bodies are merged into the first occurrence, so there is exactly one section. Other
+    # lines in the section, and all other sections, are kept in order. Duplicate Name lines collapse to one.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Lines,
+        [Parameter(Mandatory=$true)][string]$Section,
+        [Parameter(Mandatory=$true)][string]$Name,
+        [Parameter(Mandatory=$true)][string]$Value
+    )
+    $rest = New-Object System.Collections.Generic.List[string]
+    $body = New-Object System.Collections.Generic.List[string]
+    $insertAt = -1
+    $inTarget = $false
+    foreach ($line in $Lines) {
+        if ($line -match '^\s*\[[^\]]+\]\s*$') {
+            $inTarget = ($line.Trim() -ieq "[$Section]")
+            if ($inTarget) {
+                if ($insertAt -lt 0) { $insertAt = $rest.Count }
+                continue
+            }
+        }
+        if ($inTarget) { $body.Add($line) } else { $rest.Add($line) }
+    }
+    $newLine = "$Name = $Value"
+    $merged = New-Object System.Collections.Generic.List[string]
+    $placed = $false
+    $namePattern = '^\s*' + [regex]::Escape($Name) + '\s*='
+    foreach ($line in $body) {
+        if ($line -match $namePattern) {
+            if (-not $placed) { $merged.Add($newLine); $placed = $true }
+        } elseif (-not ($line.Trim() -ne '' -and $merged.Contains($line))) {
+            $merged.Add($line)
+        }
+    }
+    if (-not $placed) { $merged.Add($newLine) }
+    $out = New-Object System.Collections.Generic.List[string]
+    if ($insertAt -lt 0) { $insertAt = $rest.Count }
+    for ($i = 0; $i -lt $insertAt; $i++) { $out.Add($rest[$i]) }
+    $out.Add("[$Section]")
+    foreach ($m in $merged) { $out.Add($m) }
+    for ($i = $insertAt; $i -lt $rest.Count; $i++) { $out.Add($rest[$i]) }
+    return ,([string[]]$out.ToArray())
+}
+
 function Set-CcdcGpoPrivilegeRight {
     [CmdletBinding()]
     param(
@@ -619,35 +914,10 @@ function Set-CcdcGpoPrivilegeRight {
     $securityPath = Join-Path $gpoPath 'Machine\Microsoft\Windows NT\SecEdit'
     $null = New-Item -Path $securityPath -ItemType Directory -Force
     $infPath = Join-Path $securityPath 'GptTmpl.inf'
-    if (Test-Path -LiteralPath $infPath) {
-        $lines = @(Get-Content -LiteralPath $infPath)
-    } else {
-        $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO"', 'Revision=1')
-    }
+    $lines = @(Get-CcdcGptTmplLine -InfPath $infPath)
 
-    $rightLine = "$RightName = " + (($Sid | Sort-Object -Unique | ForEach-Object { "*$_" }) -join ',')
-    $sectionIndex = [Array]::IndexOf($lines, '[Privilege Rights]')
-    if ($sectionIndex -lt 0) {
-        $lines += '[Privilege Rights]'
-        $lines += $rightLine
-    } else {
-        $nextSection = $lines.Count
-        for ($i = $sectionIndex + 1; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match '^\[[^\]]+\]$') { $nextSection = $i; break }
-        }
-        $found = $false
-        for ($i = $sectionIndex + 1; $i -lt $nextSection; $i++) {
-            if ($lines[$i] -match ('^' + [regex]::Escape($RightName) + '\s*=')) {
-                $lines[$i] = $rightLine
-                $found = $true
-            }
-        }
-        if (-not $found) {
-            $before = @($lines[0..($nextSection - 1)])
-            $after = if ($nextSection -lt $lines.Count) { @($lines[$nextSection..($lines.Count - 1)]) } else { @() }
-            $lines = @($before + $rightLine + $after)
-        }
-    }
+    $rightValue = (($Sid | Sort-Object -Unique | ForEach-Object { "*$_" }) -join ',')
+    $lines = Set-CcdcGptTmplLineValue -Lines $lines -Section 'Privilege Rights' -Name $RightName -Value $rightValue
     Set-Content -LiteralPath $infPath -Value $lines -Encoding Unicode
 
     $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
@@ -681,34 +951,8 @@ function Set-CcdcGpoSecurityTemplateValue {
     $securityPath = Join-Path $gpoPath 'Machine\Microsoft\Windows NT\SecEdit'
     $null = New-Item -Path $securityPath -ItemType Directory -Force
     $infPath = Join-Path $securityPath 'GptTmpl.inf'
-    if (Test-Path -LiteralPath $infPath) {
-        $lines = @(Get-Content -LiteralPath $infPath)
-    } else {
-        $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO"', 'Revision=1')
-    }
-    $header = "[$Section]"
-    $sectionIndex = [Array]::FindIndex($lines, [Predicate[string]]{ param($line) $line -ieq $header })
-    if ($sectionIndex -lt 0) {
-        $lines += $header
-        $lines += "$Name = $Value"
-    } else {
-        $nextSection = $lines.Count
-        for ($i = $sectionIndex + 1; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match '^\[[^\]]+\]$') { $nextSection = $i; break }
-        }
-        $found = $false
-        for ($i = $sectionIndex + 1; $i -lt $nextSection; $i++) {
-            if ($lines[$i] -match ('^\s*' + [regex]::Escape($Name) + '\s*=')) {
-                $lines[$i] = "$Name = $Value"
-                $found = $true
-            }
-        }
-        if (-not $found) {
-            $before = @($lines[0..($nextSection - 1)])
-            $after = if ($nextSection -lt $lines.Count) { @($lines[$nextSection..($lines.Count - 1)]) } else { @() }
-            $lines = @($before + "$Name = $Value" + $after)
-        }
-    }
+    $lines = @(Get-CcdcGptTmplLine -InfPath $infPath)
+    $lines = Set-CcdcGptTmplLineValue -Lines $lines -Section $Section -Name $Name -Value $Value
     Set-Content -LiteralPath $infPath -Value $lines -Encoding Unicode
 
     $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
@@ -848,94 +1092,6 @@ function Set-CcdcGpoStartupPowerShellScript {
     $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
     Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
     Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
-}
-
-function Set-CcdcGpoAdvancedAuditPolicy {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$GpoName)
-
-    $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
-    $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $auditCsvPath = Join-Path $gpoPath 'Machine\Microsoft\Windows NT\Audit\audit.csv'
-    if (-not (Test-Path -LiteralPath $auditCsvPath -PathType Leaf)) {
-        throw "Imported GPO advanced audit policy file is missing: $auditCsvPath"
-    }
-
-    $auditRows = @(Import-Csv -LiteralPath $auditCsvPath -ErrorAction Stop)
-    $requiredColumns = @(
-        'Machine Name', 'Policy Target', 'Subcategory', 'Subcategory GUID'
-        'Inclusion Setting', 'Exclusion Setting', 'Setting Value'
-    )
-    if (-not $auditRows -or @($auditRows[0].PSObject.Properties.Name | Where-Object { $_ -notin $requiredColumns }).Count -gt 0 -or
-        @($requiredColumns | Where-Object { $_ -notin $auditRows[0].PSObject.Properties.Name }).Count -gt 0) {
-        throw "Imported GPO advanced audit policy has an invalid CSV header: $auditCsvPath"
-    }
-
-    $expectedAuditSettings = @{
-        '{0CCE9215-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9216-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success'; Value = '1' }
-        '{0CCE9217-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Failure'; Value = '2' }
-        '{0CCE923F-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9242-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9240-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9235-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9236-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9237-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9238-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE923B-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE923C-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE922F-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9210-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success'; Value = '1' }
-        '{0CCE9211-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9212-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE9228-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success and Failure'; Value = '3' }
-        '{0CCE922B-69AE-11D9-BED3-505054503030}' = @{ Setting = 'Success'; Value = '1' }
-    }
-    if ($auditRows.Count -ne $expectedAuditSettings.Count) {
-        throw "Imported GPO advanced audit policy must contain $($expectedAuditSettings.Count) rows: $auditCsvPath"
-    }
-    $seenAuditSettings = @{}
-    foreach ($row in $auditRows) {
-        $subcategoryId = [string]$row.'Subcategory GUID'
-        if (-not $expectedAuditSettings.ContainsKey($subcategoryId)) {
-            throw "Imported GPO advanced audit policy contains an unexpected subcategory '$subcategoryId'."
-        }
-        if ($seenAuditSettings.ContainsKey($subcategoryId)) {
-            throw "Imported GPO advanced audit policy duplicates subcategory '$subcategoryId'."
-        }
-        $expectedSetting = $expectedAuditSettings[$subcategoryId]
-        if ($row.'Machine Name' -or $row.'Policy Target' -ne 'System' -or
-            $row.'Inclusion Setting' -ne $expectedSetting.Setting -or $row.'Exclusion Setting' -or
-            $row.'Setting Value' -ne $expectedSetting.Value) {
-            throw "Imported GPO advanced audit policy has unexpected values for subcategory '$subcategoryId'."
-        }
-        $seenAuditSettings[$subcategoryId] = $true
-    }
-    if ($seenAuditSettings.Count -ne $expectedAuditSettings.Count) {
-        throw 'Imported GPO advanced audit policy is missing one or more required subcategories.'
-    }
-
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
-        -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $extensions = [string]$adGpo.gPCMachineExtensionNames
-    $scriptPair = '[{42B5FAAE-6536-11D2-AE5A-0000F87571E3}{40B6664F-4972-11D1-A7CA-0000F87571E3}]'
-    $auditPair = '[{F3CCC681-B74C-4060-9F26-CD84525DCA2A}{0F3F3735-573D-9804-99E4-AB2A69BA5FD4}]'
-    $updatedExtensions = $extensions.Replace($scriptPair, '')
-    if (-not $updatedExtensions.Contains($auditPair)) { $updatedExtensions += $auditPair }
-
-    if ($updatedExtensions -ne $extensions) {
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = $updatedExtensions } -ErrorAction Stop
-        $gptIni = Join-Path $gpoPath 'gpt.ini'
-        if (-not (Test-Path -LiteralPath $gptIni -PathType Leaf)) { throw "GPO GPT.INI is missing: $gptIni" }
-        $versionText = Get-Content -LiteralPath $gptIni -Raw -ErrorAction Stop
-        $versionMatch = [regex]::Match($versionText, '(?m)^Version=(\d+)')
-        if (-not $versionMatch.Success) { throw "GPO GPT.INI has no valid Version value: $gptIni" }
-        $currentVersion = [int]$versionMatch.Groups[1].Value
-        $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
-        Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
-    }
 }
 
 function Add-CcdcServiceRoleGpo {

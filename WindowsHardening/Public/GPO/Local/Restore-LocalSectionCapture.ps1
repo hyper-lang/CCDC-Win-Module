@@ -11,7 +11,7 @@
 # through Set-LocalRegistryPolRecord.
 
 $script:LocalRestoreKinds = @{ DWord = 'REG_DWORD'; QWord = 'REG_QWORD'; String = 'REG_SZ'; ExpandString = 'REG_EXPAND_SZ'; MultiString = 'REG_MULTI_SZ'; Binary = 'REG_BINARY' }
-$script:LocalRestoreKnownFiles = @('LGPO', 'Registry.pol.snapshot', 'security.inf', 'audit.csv', 'firewall.wfw')
+$script:LocalRestoreKnownFiles = @('LGPO', 'Registry.pol.snapshot', 'security.inf', 'audit.csv', 'firewall.wfw', 'firewall-policy.json')
 $script:LocalRestoreChannels = @('RegistryPolicy', 'SecurityTemplate', 'AuditPolicy', 'Firewall')
 
 # ---------------------------------------------------------------- boundaries
@@ -218,7 +218,13 @@ function Read-LocalRestoreCapture {
             if ($files -cnotcontains 'firewall.wfw') { throw "$label has a Firewall channel but no captured firewall.wfw." }
             $fwPath = Assert-LocalRestoreFile -Folder $folder -Name 'firewall.wfw' -Label $label
             if ((Get-Item -LiteralPath $fwPath).Length -eq 0) { throw "$label firewall export is empty." }
-            $firewall += [pscustomobject]@{ SectionId = $name; Path = $fwPath }
+            $policyPath = $null
+            if ($files -ccontains 'firewall-policy.json') {
+                $policyPath = Assert-LocalRestoreFile -Folder $folder -Name 'firewall-policy.json' -Label $label
+                $snap = Get-Content -LiteralPath $policyPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                if ($null -eq $snap -or $snap.Mode -cne 'Policy' -or $null -eq $snap.PSObject.Properties['Profiles'] -or $null -eq $snap.PSObject.Properties['Rules']) { throw "$label firewall-policy.json is malformed." }
+            }
+            $firewall += [pscustomobject]@{ SectionId = $name; Path = $fwPath; PolicyPath = $policyPath }
         }
         $sectionRows += [pscustomobject]@{ SectionId = $name; Channels = $channels }
     }
@@ -241,7 +247,11 @@ function Format-LocalRestoreAction {
         $lines.Add("[$($t.SectionId)] Live registry: " + $(if ($t.Live.Exists) { "set $($t.Key)\$($t.ValueName) $($t.Live.Type) = $($t.Live.Text)" } else { "remove value $($t.Key)\$($t.ValueName) (absent when captured)" }))
     }
     foreach ($f in $Plan.Firewall) {
-        $lines.Add("[$($f.SectionId)] Firewall: netsh advfirewall import '$($f.Path)'. BREADTH: this replaces the ENTIRE Windows Firewall policy (all profiles and every rule), not only this section's rules. The TCP 22 SSH allow rule is verified before and after.")
+        if ($f.PolicyPath) {
+            $lines.Add("[$($f.SectionId)] Firewall (local policy): remove the CCDC-Allow-* rules this run added to the local Group Policy store and reset the local-policy profile settings recorded in '$($f.PolicyPath)'. The whole-policy .wfw import is NOT used.")
+            continue
+        }
+        $lines.Add("[$($f.SectionId)] Firewall: netsh advfirewall import '$($f.Path)'. BREADTH: this replaces the ENTIRE Windows Firewall policy (all profiles and every rule), not only this section's rules. No port is opened or verified afterwards; exactly the captured policy is put back.")
     }
     return @($lines)
 }

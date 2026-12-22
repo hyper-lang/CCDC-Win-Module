@@ -211,7 +211,7 @@ $script:TrackedOperations = @(
     "Remove Admin Users", "Remove RDP Users", "Add RDP Users",
     "Change Administrator Password", "Zulu Passwords", "Add Competition Users", "Change Passwords", "Patch Mimikatz",
     "Configure Firewall", "Remove Remote Management",
-    "Disable Unused Network Protocols", "Mitigate EternalBlue",
+    "Mitigate EternalBlue",
     "Configure Splunk",
     "Set Execution Policy"
 )

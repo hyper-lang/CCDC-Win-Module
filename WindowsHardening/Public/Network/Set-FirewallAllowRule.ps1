@@ -1,23 +1,18 @@
 ﻿#Requires -Version 5.1
 
-# Add-FirewallPort.ps1 - Opens extra inbound ports on an already-hardened firewall,
-# plus the shared rule helpers Set-FirewallConfiguration uses.
+# Set-FirewallAllowRule.ps1 - Shared firewall rule helpers (port description, allow rule)
+# used by Set-FirewallConfiguration and Restore-LocalHardeningSection.
 
 <#
 .SYNOPSIS
-    Returns a short description for a port from ports.json, or a fallback name.
+    Returns a short description for a port: the catalog label (Data/FirewallProfiles.psd1), or a fallback name.
 #>
 function Get-FirewallPortDescription {
     param([int]$Port,
         [object]$State = $null
     )
-    if (-not $State) { $State = Resolve-HardeningState -State $State }
-
-
-    $portsData = $State.Context.Ports
-    if ($null -ne $portsData -and $null -ne $portsData.ports -and $null -ne $portsData.ports."$Port") {
-        return $portsData.ports."$Port".description
-    }
+    $label = Get-FirewallPortLabel -Port "$Port"
+    if ($label) { return $label }
     switch ($Port) {
         22   { "SSH" }
         53   { "DNS" }
@@ -49,8 +44,15 @@ function Set-FirewallAllowRule {
 
         [Parameter(Mandatory = $true)]
         [ValidateSet('TCP', 'UDP')]
-        [string]$Protocol
+        [string]$Protocol,
+
+        # 'localhost' writes the rule to the Local GPO store (policy-mode firewall); omit for the live firewall.
+        [string]$PolicyStore
     )
+
+    if ($PolicyStore -eq 'localhost') {
+        return (Set-FirewallPolicyRule -Name "CCDC-Allow-$Protocol-$Port" -DisplayName "Allow $Protocol $Port" -Direction Inbound -Protocol $Protocol -LocalPort @("$Port"))
+    }
 
     $displayName = "Allow $Protocol $Port"
     $existing = @(Get-NetFirewallRule -DisplayName $displayName -ErrorAction Ignore)
@@ -87,66 +89,4 @@ function Set-FirewallAllowRule {
     }
 
     return $status
-}
-
-<#
-.SYNOPSIS
-    Opens additional inbound ports without resetting the rest of the firewall.
-
-.DESCRIPTION
-    Use this after Set-FirewallConfiguration / Invoke-LocalHardening when a service turns
-    out to need a port (a database, a web app on 8080, ...). Only the named ports are
-    touched: existing "Allow <Protocol> <Port>" rules are re-enabled instead of duplicated,
-    and enabled Block rules that would override the new rule are reported.
-
-.PARAMETER Ports
-    Ports to open ("1433, 8080", @("1433","8080"), or 1433,8080).
-
-.PARAMETER Protocol
-    TCP, UDP, or Both. Default matches Set-FirewallConfiguration: Both on a domain
-    controller, TCP otherwise.
-
-.EXAMPLE
-    Add-FirewallPort -Ports 1433
-    # Open SQL Server.
-
-.EXAMPLE
-    Add-FirewallPort -Ports "161" -Protocol UDP
-    # Open SNMP.
-#>
-function Add-FirewallPort {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [string[]]$Ports,
-
-        [ValidateSet('TCP', 'UDP', 'Both')]
-        [string]$Protocol
-    ,
-        [object]$State = $null
-    ,
-        [string]$StepLabel
-    )
-    if (-not $State) { $State = Resolve-HardeningState -State $State }
-
-
-    $portList = ConvertTo-PortList -Ports $Ports
-    if ($portList.Count -eq 0) {
-        throw "No ports given"
-    }
-
-    Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName "Add Firewall Ports" -ScriptBlock {
-        if (-not $Protocol) {
-            $Protocol = if ($State.Context.OS.IsDomainController) { 'Both' } else { 'TCP' }
-        }
-        $protocols = if ($Protocol -eq 'Both') { @('TCP', 'UDP') } else { @($Protocol) }
-
-        foreach ($port in ($portList | Sort-Object -Unique)) {
-            $description = Get-FirewallPortDescription -Port $port -State $State
-            foreach ($proto in $protocols) {
-                $status = Set-FirewallAllowRule -Port $port -Protocol $proto
-                Write-Status -Level Success -Tag ($status.ToUpper()) "Allow $proto $port ($description)" -LogMessage "$status inbound $proto rule for port $port ($description)" -State $State
-            }
-        }
-    }
 }

@@ -29,20 +29,19 @@
         'Link-DomainSplunkOutboundGpo'
         'Link-DomainGpoUpdateInterval'
         'Link-DomainGoodGpo'
+        'Link-DomainIpv6BlockGpo'
+        'Link-DomainUserRightsGpo'
         'Link-DomainAdvancedAuditGpos'
         'Link-DomainAsrGpo'
         'Set-DomainAsrRuleMode'
         'Get-DomainAsrAuditEvent'
         'Link-ServerRoleGpo'
-        'Link-ServerWinRMGpo'
         'Link-ServerServiceGpo'
-        'Link-SqlBrowserGpo'
         'Link-WebBrowsingGpo'
         'Add-DomainFirewallPortRule'
         'Remove-DomainFirewallPortRule'
 
         # -- Public/Users/ ---------------------------------------------------
-        'Invoke-UserHardening'
         'Set-ZuluPassword'
         'Write-ZuluLog'
         'Set-UserPassword'
@@ -50,21 +49,11 @@
         'Create-CCDCUsers'
         'New-ADUserAccount'
         'Remove-AdminUsers'
-        'Remove-RDPUsers'
-        'Add-RDPUsers'
-        'Protect-Mimikatz'
 
         # -- Public/Network/ -------------------------------------------------
-        'Invoke-NetworkHardening'
         'Set-FirewallConfiguration'
-        'Mitigate-ZeroLogon'
-        'Add-FirewallPort'
-        'Get-FirewallPortOptions'
 
         # -- Public/Services/ ------------------------------------------------
-        'Invoke-ServiceHardening'
-        'Disable-UnusedNetworkProtocols'
-        'Mitigate-EternalBlue'
         'Enable-Defender'
         'Install-AppControl'
 
@@ -102,12 +91,12 @@
         'Invoke-HardeningOperation'
         'Get-FileFromUrl'
         'Set-RegistryValue'
-        'Show-Users'
         'New-Password'
         'ConvertTo-WordIndex'
         'Test-IsAdministrator'
         'ConvertTo-PortList'
         'Test-HostAddress'
+        'Stop-ScreenFreeze'
 
         # -- Dev/ - experimental ---------------------------------------------
         'Install-HardeningKitty'

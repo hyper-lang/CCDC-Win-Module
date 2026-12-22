@@ -84,13 +84,10 @@ WindowsHardening/
 ├── Public/
 │   ├── Invoke-WindowsHardening.ps1, Invoke-HardeningMenu.ps1
 │   ├── GPO/         Domain GPO import/link operations and role firewall policies (including Backup-DomainGpos, Link-DomainFirewallGpo, Add-DomainFirewallPortRule, and related commands)
-│   ├── Users/       Invoke-UserHardening, Set-AdministratorPassword, Create-CCDCUsers,
-│   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers,
-│   │                Remove-RDPUsers, Add-RDPUsers, Protect-Mimikatz
-│   ├── Network/     Invoke-NetworkHardening, Set-FirewallConfiguration, Add-FirewallPort,
-│   │                Get-FirewallPortOptions
-│   ├── Services/    Invoke-ServiceHardening, Mitigate-EternalBlue, Disable-UnusedNetworkProtocols,
-│   │                Enable-Defender, Install-AppControl
+│   ├── Users/       Set-AdministratorPassword, Create-CCDCUsers,
+│   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers
+│   ├── Network/     Set-FirewallConfiguration, Set-FirewallAllowRule
+│   ├── Services/    Enable-Defender, Install-AppControl
 │   ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
 │   ├── Patching/    Install-EternalBluePatch
 │   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
@@ -99,10 +96,10 @@ WindowsHardening/
 │   │                Initialize-Context, Test-Prerequisites,
 │   │                Test-IsAdministrator, Test-IsDomainController, Test-HostAddress,
 │   │                Get-OperatingSystemInfo, Invoke-HardeningOperation, ConvertTo-PortList,
-│   │                Set-RegistryValue, Get-FileFromUrl, Show-Users, New-Password,
-│   │                ConvertTo-WordIndex
+│   │                Set-RegistryValue, Get-FileFromUrl, New-Password,
+│   │                ConvertTo-WordIndex, Stop-ScreenFreeze
 │   └── Inject/      Install-Edge
-├── Data/            ports.json, patchURLs.json, wordlist.txt
+├── Data/            FirewallProfiles.psd1 (port catalog and labels), patchURLs.json, wordlist.txt
 └── Dev/             Development-only functions and installers
 ```
 
@@ -148,7 +145,7 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 9/16`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 9/16`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 9/16`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 Pass only narrow file or application-folder paths using `-AsrExclusionPath`. This configures the GPO's global ASR-only exclusions, not Microsoft Defender Antivirus file and folder exclusions. The configured paths apply globally across all ASR rules; folder paths cover descendants recursively, and a path without a trailing separator may be a folder on a target. Rule tables describe support for each exclusion type; per-rule honoring of ASR-only exclusions was not separately tested. Re-importing the ASR GPO resets rule modes and removes old exclusions, so repeat any exclusions on each hardening run.
 
@@ -220,7 +217,7 @@ SID type NONE use specific port rules instead:
 | SMB | `CCDC SMB Access` | Inbound TCP 445 (System) | Any |
 
 Link a role on its own with `Link-ServerServiceGpo -Role Database -ComputerName DB01`. Use
-`Link-SqlBrowserGpo -ComputerName DB01` for the optional SQL Browser service. The IIS FTP
+`Link-ServerServiceGpo -Role SQLBrowser -ComputerName DB01` (or the SQL Browser prompt under the additional GPOs in `Invoke-DomainHardening`) for the optional SQL Browser service. The IIS FTP
 backup also configures its passive port range as TCP 50000–50100. The firewall's passive
 data rule is service-filtered and allows local TCP 1024–65535. For another FTP server, add
 its control and passive data ports with
@@ -275,6 +272,12 @@ Add-DomainFirewallPortRule -Name 'RPC-To-DCs' -ComputerName NEWDC01 -Port 135, '
 Remove-DomainFirewallPortRule -Name 'RPC-To-DCs'
 ```
 
+Inbound RPC on the domain controllers (`ADDS-RPC-TCP-In`, `ADDS-RPCEPMAP-TCP-In`,
+`DNSSrv-RPC-TCP-In` in the DC Baseline) is allowed only from the local subnet plus the other
+DCs' IP addresses; no wider rule exists. Clients or member servers on other subnets cannot
+reach DC RPC (logon, GPO fetch) unless they get a targeted exception. Apply it only together
+with the DC Baseline, never the Firewall Baseline alone.
+
 The DC list is a snapshot. After adding a DC or changing a DC's IP address, rerun
 `Invoke-DomainHardening` on the PDC emulator to refresh it. AD replication itself does not
 depend on this rule. Without the refresh, tools running on a DC (rerunning the hardening,
@@ -319,16 +322,43 @@ Invoke-LocalHardening -BundlePath .\LocalPolicy.zip
 Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this host instead of importing the bundle
 ```
 
-- **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth|LsaProtection` adds
-  opt-in sections (`DefenderBaseline` is default-on and requires review when using third-party antivirus); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
+- **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth` adds
+  the opt-in section (`DefenderBaseline` is default-on and requires review when using third-party antivirus; `LsaProtection` is default-on, sets RunAsPPL=2 like the domain Common Baseline, and needs a reboot that hardening never performs; skip it with `-SkipSection LsaProtection`); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
   work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
-  `-AccessRestriction RDP|WinRM|SSH` (or the interactive remote-access prompt, for RDP/WinRM) does.
-- **SSH and management ports.** SSH TCP 22 is allowed and verified before the firewall is restricted, and 3389, 5985 and 5986 allows are
-  kept. The firewall step is refused before any change if a GPO-delivered rule blocks TCP 22 or a GPO disables local firewall rule merging.
-  When run interactively (a console is available), `Invoke-LocalHardening` asks which remote access the box needs (SSH, RDP, WinRM; Enter keeps
-  all three): only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the channels not chosen. `-ManagementPorts` drives
-  the same choice by parameter (an empty array keeps SSH only), and giving it — or `-AccessRestriction` or `-FirewallPorts` — skips the prompt.
-  With `-NoPrompt`, or with no console to answer (remote SSH, WinRM, scheduled task), the run keeps all three open and never waits on input.
+  `-AccessRestriction RDP|WinRM|SSH` (or the interactive remote-access prompt, for RDP/WinRM; SSH is only a firewall allow) does.
+- **Firewall (local policy mode).** By default the local firewall is written through the **local GPO** (`-PolicyStore localhost`, the
+  same registry-policy store the domain baseline uses), not as ordinary local rules. Profiles are set to Enabled, inbound Block, outbound Block,
+  blocked-packet logging at 4096 KB, and local rules and local IPsec rules are ignored (`AllowLocalFirewallRules False`), so the policy
+  survives refreshes and stray local rules do nothing. Every rule is its own `CCDC-Allow-*` rule: `CCDC-Allow-SSH-Mgmt` (TCP 22 only),
+  `CCDC-Allow-RDP-Mgmt` (3389), `CCDC-Allow-WinRM-Mgmt` (5985/5986), `CCDC-Allow-TCP-<port>` (displayed `Allow TCP <port>`), and outbound
+  `CCDC-Allow-Out-*` rules: DNS, DHCP, NTP, HTTP 80, HTTPS 443, ICMPv4 echo; on a domain member also Kerberos, kpasswd, LDAP/LDAPS,
+  global catalog, SMB, and RPC 135 plus 49152-65535 scoped to the domain controllers (discovered through DNS; if they cannot be found
+  the RPC rules fail open to any address with a warning). `-SplunkAddress`/`-SplunkIP` adds scoped Splunk 9997 and 8000 outbound rules;
+  `-OutboundPorts` adds extra outbound TCP ports. There are no outbound WinRM rules. Re-running updates rules in place.
+  `-FirewallMode Direct` selects the previous behaviour (direct local rules and a `.wfw` import).
+  The chosen remote-access rules (SSH first when chosen) are written first, proved in the active policy before anything is restricted, and proved again at the end; the local-rule
+  ignore setting is the very last change. If a chosen remote-access rule (SSH when chosen) cannot be proved the run rolls back and stops. The step is also refused before any change
+  if a GPO-delivered rule blocks TCP 22. A domain member whose domain GPO already disables local rule merging is a **hard stop**: add the rule
+  to the domain GPO (`Add-DomainFirewallPortRule`) instead. Because local rules are now ignored, older `Allow TCP <n>` local rules stop
+  applying (they are neither removed nor migrated).
+  Remote-access choice (task 031): SSH (TCP 22), RDP (3389) and WinRM (5985/5986) are three separate choices, each with its own rule, and none is
+  forced open: by default none stays open. When run interactively, `Invoke-LocalHardening` asks at the firewall step (Local 4/9, after the backup)
+  which remote access the box needs (Enter or "None" closes all of them). The prompt warns that closing a channel cuts off anyone connected over
+  it, including SSH. Only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the channels not chosen (SSH has no
+  close-down section; sshd is not touched). `-ManagementPorts` drives the same choice by parameter (default: none; `22` = SSH, `3389` = RDP,
+  `5985,5986` = WinRM, e.g. `-ManagementPorts 22,3389,5985,5986` for all), and giving it — or `-AccessRestriction` or `-FirewallPorts` — skips the
+  prompt. With `-NoPrompt`, or with no console to answer (remote SSH, WinRM, scheduled task), nothing remote stays open unless `-ManagementPorts`
+  names it, and the run never waits on input; the close-down policy sections stay opt-in there (`-AccessRestriction RDP,WinRM`). Breaking change:
+  unattended runs that relied on SSH, RDP or WinRM staying open must now pass `-ManagementPorts` (for example `22,3389,5985,5986`). If the
+  prompt itself fails the run fails closed: a warning says so, no remote-access port stays open and the RDP/WinRM close-down applies. Each chosen rule is proved in the active policy before the firewall is restricted
+  (and again afterwards); a run that chooses none warns that remote sessions will be cut off. A section restore puts back exactly what the backup captured and never re-opens or proves TCP 22 (or any port).
+  `-PreserveSsh` is now `-GuardSsh` (the old name still works as an alias).
+- **IPv6.** The local run no longer touches the registry (`DisabledComponents`) and `-SkipIpv6` is gone. In policy mode the firewall step
+  writes six `CCDC-IPv6-*` rules to the local policy store: block outbound protocol 41 and Teredo (UDP 3544); block routable IPv6 in and out
+  (scoped to exclude `::`, `::1`, `fe80::/10` and `ff02::/16`, because Block beats Allow); allow ICMPv6 types 1-4 and 133-137 on link-local.
+  There is no loopback rule (Windows rejects `::1` as a firewall remote address and does not filter loopback; `::1` is outside the block ranges). DHCPv6 stays blocked by the Block default. They are part of the rollback snapshot and a section restore removes them. SSH,
+  RDP or WinRM reached over a routable IPv6 address stop working; IPv4 and link-local are unaffected. Direct mode writes no IPv6 rules.
+- **Re-runs.** A policy-mode re-run leaves the local policy store equal to its choice: `CCDC-*` rules from an earlier run that this run did not write (for example `CCDC-Allow-SSH-Mgmt` when no remote access is chosen now) are removed as the last step. It only removes, never opens. `ports.json` is gone; port labels come from `Data/FirewallProfiles.psd1`.
 - **Applicability and LGPO.** Entries are filtered by OS support (Windows 10/11, Server 2016-2025). `LGPO.exe` is never bundled: pass
   `-LgpoPath`, or a usable local copy or the validated official download is used; an offline host without a copy fails loudly.
   Domain members: the domain GPO wins over local policy.
@@ -343,7 +373,7 @@ Invoke-LocalHardening -RenderFromCatalog          # dev fallback: render on this
   altered bundle is rejected before any change. See [Local policy bundle](DEVELOPING.md#local-policy-bundle).
 - **No full-run Restore.** There is no journal or ownership tracking. `Restore-LocalHardeningSection` copies a named section back from the
   backup (preview with `-WhatIf`; stored policy records and live values are restored independently; a later policy refresh can re-apply
-  stored policy; a firewall section replaces the whole firewall policy and is refused unless SSH 22 can be preserved). Passwords, accounts, VSS and Splunk
+  stored policy; a firewall section replaces the whole firewall policy, or in policy mode puts the local-GPO rules and profile values back from `firewall-policy.json`, and is refused only when a GPO would ignore local rules; it never opens or verifies a port). Passwords, accounts, VSS and Splunk
   changes from the shared steps cannot be undone by it. Otherwise revert by hand, from a VM snapshot, or by re-imaging.
 - **Held and not wired.** Local ASR and auditing are held. ZeroLogon, RDP-user removal, protocol hardening and the execution policy are
   not called by the local path (recorded in `StepDisposition.psd1`).
@@ -378,28 +408,6 @@ The main functions below show **interactive** (prompt-driven) and
 **non-interactive** (parameter/`-Force`-driven) usage. Use `Get-Help <name>` for
 the rest.
 
-### `Add-RDPUsers`
-
-Adds users to the `Remote Desktop Users` group. Without parameters it prompts
-for a count and usernames; non-interactive it takes `-Users`.
-
-```powershell
-# Interactive
-Add-RDPUsers
-
-# Non-interactive
-Add-RDPUsers -Users ccdcuser1,ccdcuser2 -Force
-```
-
-### `Disable-UnusedNetworkProtocols`
-
-Disables IPv6 on active adapters and NetBIOS over TCP/IP on IP-enabled
-adapters. No prompts.
-
-```powershell
-# Same in both modes (no parameters exist)
-Disable-UnusedNetworkProtocols
-```
 
 ### Run state
 
@@ -513,15 +521,6 @@ per-computer firewall GPO exceptions using `-FirewallPortRulesToAdd` and
 `-FirewallPortRulesToRemove`. It runs `gpupdate /force` before the final Splunk and
 CCDC account steps. See [Domain Hardening](#domain-hardening) for scopes and examples.
 
-### `Protect-Mimikatz`
-
-Disables WDigest credential storage (`UseLogonCredential = 0`) to block
-Mimikatz plaintext extraction. No prompts. A restart is recommended afterward.
-
-```powershell
-Protect-Mimikatz
-```
-
 ### `Remove-AdminUsers`
 
 Removes users from the administrative groups (`Domain Admins`, `Enterprise
@@ -531,15 +530,6 @@ machine. No prompts.
 
 ```powershell
 Remove-AdminUsers
-```
-
-### `Remove-RDPUsers`
-
-Removes all users from `Remote Desktop Users` except the module's exclusion
-list (`ccdcuser1`, `ccdcuser2`). No prompts.
-
-```powershell
-Remove-RDPUsers
 ```
 
 ### `Set-FirewallConfiguration`
@@ -568,16 +558,6 @@ Set-FirewallConfiguration -Prompt
 Re-running does not duplicate rules: an existing `Allow <Protocol> <Port>` rule is
 re-enabled instead. Any enabled inbound Block rule covering an allowed port is
 reported, since Block rules override Allow rules.
-
-### `Add-FirewallPort`
-
-Opens extra inbound ports on an already-hardened firewall without resetting it
-(available through the menu folder browser). Existing rules for the port are reused, not duplicated.
-
-```powershell
-Add-FirewallPort -Ports 1433               # TCP (TCP + UDP on a DC)
-Add-FirewallPort -Ports "161" -Protocol UDP
-```
 
 > `-NonInteractive` (never prompt; AD ports on a DC, Deny All only otherwise)
 > is what `Invoke-WindowsHardening` uses.
@@ -626,17 +606,6 @@ Parameter notes: `-SaltPhrase` (aliases `-s`, `-Seed`) sets the salt phrase;
 pass it here. `-U`/`-u` both mean `-UsersFile` (PowerShell aliases
 ignore case); spell out `-User` for a single user.
 
-### `Mitigate-EternalBlue`
-
-Enables SMBv2/v3, disables SMBv1, and requires SMB server signing (where
-supported by the edition). This mitigates EternalBlue by removing SMBv1. Its
-operation name in progress output and the run summary is `Mitigate EternalBlue`.
-No prompts.
-
-```powershell
-Mitigate-EternalBlue
-```
-
 ---
 
 ## Parameters and Aliases
@@ -654,7 +623,11 @@ Commonly used parameters and their short aliases:
 | `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Set-FirewallConfiguration` |
 | `-AdditionalPorts` | `-ap` | `Invoke-WindowsHardening` |
 | `-ManagementPorts` | - | `Invoke-WindowsHardening`, `Invoke-LocalHardening` |
-| `-SaltPhrase` | `-s` | `Invoke-WindowsHardening`, `Invoke-HardeningMenu`, `Invoke-UserHardening` |
+| `-FirewallProfiles` | - | `Invoke-WindowsHardening`, `Invoke-LocalHardening`: service profiles to allow inbound (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping; `Data/FirewallProfiles.psd1`). Asked at the firewall step when omitted; none with `-NoPrompt`. The baseline is always allowed. |
+| `-IncludeOptionalPorts` | off | same: also SQL Browser UDP 1434, MySQL X 33060, SNMP traps out 162 |
+| `-FirewallMode` | - | `Invoke-LocalHardening`, `Set-FirewallConfiguration` (`Policy` default, or `Direct`) |
+| `-OutboundPorts` | - | `Invoke-LocalHardening`, `Set-FirewallConfiguration` |
+| `-SaltPhrase` | `-s` | `Invoke-WindowsHardening`, `Invoke-HardeningMenu` |
 | `-LogPath` | — | `Invoke-WindowsHardening` (default `C:\Windows\Logs\Hardening`) |
 | `-PreserveManagementPort` | — | `Invoke-WindowsHardening`, `Invoke-HardeningMenu`, `Set-FirewallConfiguration` |
 
@@ -669,23 +642,16 @@ The tables include user-facing parameters; internal plumbing parameters are omit
 | `-DisableRDP` / `-drdp` | switch | `$false` | Disable RDP and reset the RDP group, without asking. With neither RDP switch, the run asks whether RDP is needed after SMB hardening |
 | `-SkipWinRM` / `-swrm` | switch | `$false` | Keep WinRM enabled and allow TCP 5985/5986, without asking |
 | `-DisableWinRM` / `-dwrm` | switch | `$false` | Disable WinRM without adding its standard firewall allow rules, without asking. With neither WinRM switch nor `-PreserveManagementPort`, the run asks before configuring the firewall |
-| `-SkipFirewall` | switch | `$false` | Leave existing firewall configuration/rules unchanged; skips firewall configuration, ZeroLogon firewall changes, and firewall-rule removals during cleanup. Other hardening and service choices still run; ignores `-FirewallPorts` and `-AdditionalPorts` |
+| `-SkipFirewall` | switch | `$false` | Leave existing firewall configuration/rules unchanged; skips firewall configuration and firewall-rule removals during cleanup. Other hardening and service choices still run; ignores `-FirewallPorts` and `-AdditionalPorts` |
 | `-FirewallPorts` / `-f` | string[] | AD ports on a DC, none otherwise | Ports to allow; supports comma-separated (`"80, 443"`) |
 | `-AdditionalPorts` / `-ap` | string[] | — | Extra ports allowed on top of `-FirewallPorts` or the defaults |
-| `-ManagementPorts` | int[] | `3389,5985,5986` | Local remote-management ports to keep open; an empty array keeps SSH only |
+| `-ManagementPorts` | int[] | none | Local remote-access ports to keep open: `22` SSH, `3389` RDP, `5985,5986` WinRM, e.g. `22,3389,5985,5986` |
 | `-NoPrompt` | switch | `$false` | Don't ask whether WinRM or RDP is needed (both are disabled unless their keep switch is given) or for extra firewall ports |
 | `-SaltPhrase` / `-s` | string | — | Salt phrase for Zulu passwords (else Zulu prompts) |
 | `-LogPath` | string | `C:\Windows\Logs\Hardening` | Log output directory |
 | `-PreserveManagementPort` | switch | `$false` | Keep WinRM reachable (firewall rules for TCP 5985/5986, service not disabled); same as `-SkipWinRM` |
 | `-SplunkIP` | string | — | Splunk server IP (else prompts) |
 | `-SkipSplunk` | switch | `$false` | Skip the Splunk step (no prompt) |
-
-### `Add-RDPUsers` parameters
-
-| Parameter | Type | Description |
-|---|---|---|
-| `-Users` | string[] | Usernames to add |
-| `-Force` | switch | Skip prompts (with no `-Users`, becomes a no-op) |
 
 ### `Install-Splunk` parameters
 
@@ -761,8 +727,8 @@ The manifest exports an explicit function list. Re-import with `-Force` and
 verify the path resolves to the folder containing `WindowsHardening.psd1` /
 `.psm1`.
 
-**`Disable-UnusedNetworkProtocols` / network steps skip adapters.**
-These functions rely on adapter discovery. On Server Core or headless installs
+**Network steps skip adapters.**
+These steps rely on adapter discovery. On Server Core or headless installs
 network adapter modules may be reduced; check the log for `WARNING` lines about
 adapters that could not be processed.
 
@@ -775,7 +741,7 @@ The function forces TLS 1.2 before downloading. Check the log for the underlying
 `WebException` and confirm the machine can reach `raw.githubusercontent.com`
 (proxy, firewall, or no outbound internet are the usual causes).
 
-**`Protect-Mimikatz` (WDigest) change does not "stick".**
+**WDigest change does not "stick".**
 A system restart is required for `UseLogonCredential = 0` to fully take effect.
 Reboot, then re-verify the `HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest`
 value.

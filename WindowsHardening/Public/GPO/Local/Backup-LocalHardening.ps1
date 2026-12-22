@@ -91,8 +91,14 @@ function New-LocalHardeningBackup {
         [string]$PolicyRoot,
         [scriptblock]$RegistryReader,
         [scriptblock]$NativeRunner,
-        [string]$Timestamp
+        [string]$Timestamp,
+        # Policy: the firewall is later written to the Local GPO store, so the Local GPO firewall state is
+        # captured too (firewall-policy.json) and section restore reverts the policy instead of importing the
+        # whole-policy .wfw. Direct (default) keeps the netsh-only capture.
+        [ValidateSet('Policy', 'Direct')][string]$FirewallMode = 'Direct',
+        [scriptblock]$FirewallPolicyReader
     )
+    if (-not $FirewallPolicyReader) { $FirewallPolicyReader = { Get-FirewallPolicySnapshot } }
     if (-not $RegistryReader) {
         $RegistryReader = { param($key,$name) $p = 'Registry::HKEY_LOCAL_MACHINE\' + $key.Substring(5); try { if (-not (Test-Path -LiteralPath $p -ErrorAction Stop)) { return [pscustomobject]@{ Exists=$false } }; $k=Get-Item -LiteralPath $p -ErrorAction Stop; if ($k.GetValueNames() -notcontains $name) { return [pscustomobject]@{ Exists=$false } }; $kind=$k.GetValueKind($name).ToString(); $v=$k.GetValue($name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); return [pscustomobject]@{ Exists=$true; Type=$kind; Data=$v } } catch { throw "Could not read registry value '$key\$name': $($_.Exception.Message)" } }
     }
@@ -132,7 +138,7 @@ function New-LocalHardeningBackup {
                 }
             }
             $artifacts = @(foreach ($c in @($s.Channels)) { switch ($c) { RegistryPolicy { 'LGPO' } SecurityTemplate { 'SecurityTemplate' } AuditPolicy { 'AuditPolicy' } Firewall { 'Firewall' } } }) | Select-Object -Unique
-            $files = @(foreach ($a in $artifacts) { switch ($a) { LGPO { 'LGPO'; 'Registry.pol.snapshot' } SecurityTemplate { 'security.inf' } AuditPolicy { 'audit.csv' } Firewall { 'firewall.wfw' } } }) | Select-Object -Unique
+            $files = @(foreach ($a in $artifacts) { switch ($a) { LGPO { 'LGPO'; 'Registry.pol.snapshot' } SecurityTemplate { 'security.inf' } AuditPolicy { 'audit.csv' } Firewall { 'firewall.wfw'; if ($FirewallMode -eq 'Policy') { 'firewall-policy.json' } } } }) | Select-Object -Unique
             $locators = @($row.Entries | ForEach-Object { [pscustomobject]@{ EntryId=[string]$_.Id; Channel=[string]$_.Channel; Key=$_.Key; ValueName=$_.ValueName; TemplateSection=$_.TemplateSection; TemplateKey=$_.TemplateKey; TemplateValue=$_.TemplateValue; RestoreSource=$_.RestoreSource } })
             $sectionIndex += [pscustomobject]@{ SectionId=$sectionId; Name=[string]$s.DisplayName; Description=[string]$s.Description; Gate=[string]$s.Gate; SelectionBasis=[string]$row.SelectionBasis; CatalogPath=$CatalogPath; Channels=@($row.Channels); Artifacts=@($artifacts); Locators=$locators; Files=@($files) }
         }
@@ -152,6 +158,11 @@ function New-LocalHardeningBackup {
         if ($lgpoPol.Count -eq 0 -and $storedRecords.Count -ne 0) { throw 'LGPO /b Machine Registry.pol artifact is missing for captured stored policy.' }
         $fw = Join-Path $folder 'firewall.wfw'; & $NativeRunner 'netsh.exe' @('advfirewall','export',$fw) (Join-Path $folder 'firewall')
         if (-not (Test-Path -LiteralPath $fw -PathType Leaf) -or (Get-Item -LiteralPath $fw).Length -eq 0) { throw 'Firewall export returned success but produced no artifact.' }
+        if ($FirewallMode -eq 'Policy') {
+            $fwPolicy = & $FirewallPolicyReader
+            if ($null -eq $fwPolicy) { throw 'Local policy firewall state could not be captured.' }
+            ConvertTo-Json -InputObject $fwPolicy -Depth 6 | Set-Content -LiteralPath (Join-Path $folder 'firewall-policy.json') -Encoding UTF8
+        }
         $audit = Join-Path $folder 'audit.csv'; & $NativeRunner 'auditpol.exe' @('/backup',"/file:$audit") (Join-Path $folder 'auditpol')
         if (-not (Test-Path -LiteralPath $audit -PathType Leaf) -or (Get-Item -LiteralPath $audit).Length -eq 0) { throw 'auditpol backup returned success but produced no artifact.' }
         $auditHeader = [string](Get-Content -LiteralPath $audit -TotalCount 1 -ErrorAction Stop)

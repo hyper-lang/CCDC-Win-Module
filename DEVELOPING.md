@@ -35,14 +35,14 @@ CCDC-Win-Module/
 └── WindowsHardening/
     ├── WindowsHardening.psd1  Manifest: version, and the explicit FunctionsToExport list
     ├── WindowsHardening.psm1  Root module: shared state, dot-sources every .ps1, detects the OS
-    ├── Data/                  ports.json, patchURLs.json, wordlist.txt (bundled; read at runtime)
+    ├── Data/                  FirewallProfiles.psd1, patchURLs.json, wordlist.txt (bundled; read at runtime)
     ├── Dev/                   Development-only functions and installers
     └── Public/
         ├── Invoke-WindowsHardening.ps1   Top-level entry point: the full run
         ├── Invoke-HardeningMenu.ps1      Top-level entry point: pick steps from a menu
-        ├── Users/       User & credential steps + Invoke-UserHardening (section orchestrator)
-        ├── Network/     Firewall & remote access steps + Invoke-NetworkHardening
-        ├── Services/    SMB, protocols, execution policy + Invoke-ServiceHardening
+        ├── Users/       User & credential steps
+        ├── Network/     Firewall & remote access steps
+        ├── Services/    SMB, protocols, execution policy
         ├── TH-IR/       Install-Splunk, Enable-AdvancedAuditing, Install-SysInternals, Install-Fibratus, Install-NXLog
         ├── Patching/    Install-EternalBluePatch
         ├── Messages/    Output and prompts: Write-Status, Write-Banner, Read-Choice, Log.ps1, ...
@@ -55,15 +55,15 @@ Where to put new code:
 | You are adding... | Put it in |
 |---|---|
 | A hardening step (changes the system) | The matching section folder (`Users/`, `Network/`, ...) |
-| A new section | A new folder under `Public/` plus an `Invoke-<Section>Hardening` orchestrator |
+| A new section | A new folder under `Public/`, with the step wired into `Invoke-LocalHardening` and/or `Invoke-DomainHardening` |
 | Something that prints or prompts | `Messages/` |
 | Reusable plumbing with no hardening effect of its own | `Helpers/`, one function per file |
 | Something not ready for competition use | `Dev/` |
 | A one-off inject task | `Inject/` |
 
 A file may hold more than one function when they belong together. For example,
-`Network/Add-FirewallPort.ps1` also holds `Get-FirewallPortDescription` and
-`Set-FirewallAllowRule`, which `Set-FirewallConfiguration` uses too, and
+`Network/Set-FirewallAllowRule.ps1` holds `Get-FirewallPortDescription` and
+`Set-FirewallAllowRule`, which `Set-FirewallConfiguration` uses, and
 `Users/UserManagement.ps1` holds the account-creation functions.
 
 ---
@@ -118,7 +118,7 @@ The root module runs top to bottom, once per import:
    each other in any order. **Top-level code in a file also runs at this point.** A few
    files use that to define module constants: `Log.ps1` defines
    `$script:TrackedOperations`, and `Initialize-Context.ps1` defines
-   `$script:CcdcRepoUrl` (built from `$script:CcdcBaseUrl`), `$script:RequiredFiles` and `$script:FallbackPorts`. Keep
+   `$script:CcdcRepoUrl` (built from `$script:CcdcBaseUrl`), and `$script:RequiredFiles`. Keep
    top-level code to constants. Don't call functions there, because the file defining
    them may not have been sourced yet.
 4. **OS detection.** It calls `Get-OperatingSystemInfo` once, which caches the result in
@@ -167,7 +167,6 @@ import), and `$script:TrackedOperations` (defined by `Log.ps1`).
 | `$State.Context.OS` | `Get-OperatingSystemInfo` at import (copied in) | OS object (below); `$null` if detection failed |
 | `$State.Context.LogPath` | `Start-HardeningLog` | Log directory; also where the `fwback_<timestamp>.wfw` firewall backups and Zulu output go |
 | `$State.Context.CurrentUser` | `Initialize-System` | `DOMAIN\user` running the module |
-| `$State.Context.Ports` | `Initialize-Context` | Parsed `ports.json`, or `$script:FallbackPorts` |
 | `$State.Context.Initialized` | `Initialize-System` | Whether setup has run for this `$State` |
 | `$State.DataPath` | `.psm1` | Path to `Data/` |
 | `$State.LogFile` | `Start-HardeningLog` | Current log file; `$null` means logging is off (Write-Log does nothing) |
@@ -199,8 +198,7 @@ instead of module-scoped variables. Until then the threading is prep only.
 
 It already pays off sequentially, because `$State` is also a cache.
 `Initialize-System` runs once per `$State` (guarded by
-`$State.Context.Initialized`), the ports database is read and parsed once into
-`$State.Context.Ports`, the current user is resolved once into
+`$State.Context.Initialized`), the current user is resolved once into
 `$State.Context.CurrentUser`, and the log path is resolved once into
 `$State.Context.LogPath`. Functions read those from `$State` instead of
 re-deriving them on every call, so a run does less redundant work (fewer
@@ -221,7 +219,6 @@ Initialize-System [-Force] [-LogPath <dir>]
   5. Reset-OperationStatus        pre-fills every $script:TrackedOperations name as "Not executed"
   6. Initialize-Context           an operation of its own, "Initialize Context":
                                     - downloads any missing Data/ file from $script:CcdcRepoUrl
-                                    - loads ports.json (or the fallback table)
 ```
 
 Who calls it:
@@ -231,8 +228,6 @@ Who calls it:
 - **`Invoke-WindowsHardening` calls `Initialize-System -Force -LogPath $LogPath`**, so
   every full run gets its own log file and fresh counters.
 - **Menu option `A`** calls `Initialize-System -Force`.
-- **The folder browser and `Show-Users`** call it directly, because they need `ports.json`
-  (or the log) before any step runs.
 
 Things to know:
 
@@ -254,8 +249,8 @@ Things to know:
 Every function that changes the system wraps its body in `Invoke-HardeningOperation`:
 
 ```powershell
-# Simplified from Users/Protect-Mimikatz.ps1
-function Protect-Mimikatz {
+# Simplified example of the pattern
+function Disable-WDigestExample {
     [CmdletBinding()]
     param()
 
@@ -310,7 +305,7 @@ Rules for the script block:
   `Set-OperationStatus "<key>" "<text>"`. `Set-ZuluPassword` does this for
   "Add Competition Users" and "Change Passwords".
 
-Don't wrap orchestrators or the menu in `Invoke-HardeningOperation`. They aren't
+Don't wrap the entry points or the menu in `Invoke-HardeningOperation`. They aren't
 operations; they call operations.
 
 ---
@@ -329,7 +324,10 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
     ├── Select-LocalSection → Test-LocalHostPreflight → Install-LGPO   read-only resolution
     ├── New-LocalHardeningBackup        one-shot capture, outside Invoke-HardeningOperation
     ├── Set-AdministratorPassword / Remove-AdminUsers / Set-ZuluPassword / VSS   shared steps
-    ├── Set-FirewallConfiguration -PreserveSsh -BackupPath   SSH 22 + management-port allows
+    ├── Set-FirewallConfiguration -GuardSsh -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first, outbound Block + allows, local rules ignored
+    │   (-ManagementPorts defaults to none: SSH 22, RDP 3389 and WinRM 5985/5986 are each a prompt/parameter choice with their own rule; none is forced open)
+    ├── remote-access prompt (031a)   asked at Local 4/9, after backup/VSS: selection, preflight and the backup use a SUPERSET selection
+    │                                 (RDP+WinRM close-down gates added); the answer narrows the selection before the firewall and import
     ├── Import-LocalPolicy              one bulk LGPO import per channel
     ├── Test-LocalHardening             read-only readback (Get-LocalEntryReadback)
     ├── Install-Splunk, Create-CCDCUsers
@@ -345,6 +343,8 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
 
 ### Local section restore
+
+Policy-mode firewall runs also write `firewall-policy.json` (CCDC rule names plus profile values of the local GPO store) to the backup folder; the firewall restore removes CCDC rules that were not there and resets the profiles. Backups without it use the older `.wfw` import. `Restore-LocalIpv6` (Private/LocalHardening/Ipv6.ps1) puts back the saved `DisabledComponents` value but is not yet wired into section restore.
 
 `Restore-LocalHardeningSection -BackupPath <LocalHardening_timestamp folder> -Section <Id>[,<Id>] [-LgpoPath <path>] [-WhatIf]` copies
 explicitly named sections back from a `New-LocalHardeningBackup` folder. It reads the captured section locators and prior state, not
@@ -370,7 +370,7 @@ Limits:
   restored. Restored live values are not pinned: a later `gpupdate` or background refresh re-applies whatever stored policy exists then.
   Both sources are verified separately; a mismatch or unavailable readback is reported as a failure.
 - **Whole-firewall breadth.** A firewall section imports `firewall.wfw`, replacing the entire firewall policy, and is refused unless
-  SSH TCP 22 can be preserved and verified (management ports 3389, 5985 and 5986 are not the guarantee; SSH is).
+  a GPO would ignore local rules (`Assert-FirewallLocalRulesMergeable`). The restore puts back exactly what the backup captured; it never opens or verifies TCP 22 or any other port (SSH is a run-time choice).
 - **Not a journal.** There is no full-run Restore, ownership tracking or detection of later edits. Shared-step effects (account
   passwords and accounts, admin-group cleanup, VSS snapshots, Splunk, an LGPO acquired during the run) are not undone. Some settings
   need a service restart or reboot to take effect in either direction. Without a section restore, revert by hand (registry value,
@@ -399,6 +399,11 @@ selected entry (OS support and `-SkipChannel` can drop entries), with one LGPO c
 Fixture sections (`Machinery*Stub`) are applied only with `-AllowFixtureSections`. The serializers stay in the module for the builder
 and for `-RenderFromCatalog`.
 
+### Local firewall catalog (`Data/FirewallProfiles.psd1`, `Private/FirewallProfiles.ps1`)
+
+The local firewall port catalog is one literal-only data file: `Baseline` (always allowed; entries carry a `Scope` of `All`, `DomainJoined`, `DC` or `Splunk`), `Management` (SSH 22, RDP 3389, WinRM 5985/5986: prompt-only, default none, never part of a profile), `Profiles` (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping) and `Labels` (a name for every port shown). No profile may contain a management port. The domain side does not read it (domain rules live in the GPO backups); a build-repo suite pins the catalog to those backups and lists every deliberate difference. Adding a profile is a data change only.
+Read it only through the Private helpers (not exported): `Get-FirewallProfileCatalog [-Path] [-Refresh]`, `Get-FirewallProfileNames`, `Get-FirewallProfileInfo [-Name]` (Name/Label/Scored/Order), `Get-FirewallProfilePorts -Name <profile[]> [-Direction Inbound|Outbound|Both] [-IncludeOptional]`, `Get-FirewallBaselinePorts [-Scope ...] [-Direction ...]`, `Get-FirewallManagementPorts` and `Get-FirewallPortLabel -Port '<n>|<low-high>'` (`$null` when unlabelled). The port-row output shape is documented in the comment-based help of `Get-FirewallProfilePorts`. A missing or malformed file throws; there is no fallback.
+
 ### Artifact resolver and offline fallback (`Private/ArtifactResolver.ps1`)
 
 `Resolve-CcdcArtifact -Name <file> -DestinationPath <path> [-Uri <url>] [-RelativePath ...] [-LocalRoot ...] [-OfflineOnly] [-StaleAfterDays 14] [-State]` is the only
@@ -413,25 +418,19 @@ and `loader.ps1` (`WindowsHardening.zip` and `LocalPolicy.zip`; dot-sources the 
 - No candidate throws one message (artifact, URL failure, "no local repository copy was found", remedy). Keep the file free of module-only dependencies; message output falls back to `Write-Host` when `Write-Status` is absent.
 - Regenerate the zips from source whenever a fallback needs updated artifacts.
 
-### Section orchestrators (`Invoke-<Section>Hardening`)
+### Step sequencing in the entry points
 
-They all follow one pattern:
+`Invoke-LocalHardening` and `Invoke-DomainHardening` sequence their steps with one pattern.
+There are no separate per-section orchestrators any more; steps live in the section folders and
+the two entry points call them directly:
 
 ```powershell
-Write-Banner "Service Hardening"                      # Box banner: screen + log section marker
-
-if (-not $SkipEternalBlueMitigation) {
-    $State.NextStepLabel = 'Services 1/2'            # consumed by the next Invoke-HardeningOperation
-    Mitigate-EternalBlue
+if (-not $SkipPasswordChange) {
+    Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9'
 } else {
-    Write-Host ""
-    Write-Status -Level Skip -Tag 'Services 1/2' "SKIPPED - EternalBlue mitigation (-SkipEternalBlueMitigation)" `
-        -LogMessage "Invoke-ServiceHardening: EternalBlue mitigation skipped"
+    Write-Status -Level Skip -Tag 'Local 3/9' "SKIPPED - password rotation (-SkipPasswordChange)" `
+        -LogMessage "Invoke-LocalHardening: password rotation skipped" -State $State
 }
-# ... next step ...
-
-Write-Host ""
-Write-Status -Tag Services "Done." -LogMessage "Invoke-ServiceHardening completed"
 ```
 
 - Each step gets a `-Skip<Step>` switch, so callers can leave one out.
@@ -440,11 +439,9 @@ Write-Status -Tag Services "Done." -LogMessage "Invoke-ServiceHardening complete
   can return *before* reaching `Invoke-HardeningOperation` (for example by validating
   parameters first and throwing), the label stays set and ends up on whatever operation
   runs next.
-- **Order matters, and each file's help text says why.** The full orchestrator calls
-  leaf functions directly so it can interleave user, network, and service work. It changes
-  the Administrator password first, rotates existing-user passwords, then configures the
-  firewall and SMB hardening before the RDP choice. The section orchestrators remain public entry points for
-  running an entire category independently.
+- **Order matters, and each file's help text says why.** The entry points call leaf
+  functions directly so they can interleave user, network, and service work (for example the
+  Administrator password first, then admin removal and password rotation, then the firewall).
 
 ### `Invoke-WindowsHardening`
 
@@ -535,7 +532,7 @@ Write-Status [-Message] <string> [-Level Info|Success|Warning|Error|Skip] [-Tag 
 ```powershell
 Write-Status -Level Success -Tag RDP "TermService stopped"
 Write-Status -Level Warning "Could not remove $name" -LogMessage "Could not remove $name from ${group}: $msg"
-Write-Status -LogOnly "Loaded ports configuration from ports.json"
+Write-Status -LogOnly "Loaded patch URL list"
 ```
 
 ### `Write-Banner` (`Messages/Write-Banner.ps1`)
@@ -610,7 +607,7 @@ Read-Choice -Prompt <string> [-Options <object[]>] [-Title <string>] [-Multiple]
   `@(Read-Choice ...)`, which nests the array inside another one.
 
 ```powershell
-$ports = Read-Choice -Title "Ports to open" -Prompt "Ports" -Options @(Get-FirewallPortOptions) `
+$ports = Read-Choice -Title "Ports to open" -Prompt "Ports" -Options @(Get-FirewallProfileOptions) `
     -Multiple -AllowCustom -AllowQuit `
     -ValidateCustom { param($value) (ConvertTo-PortList -Ports $value)[0] }
 if ($null -eq $ports) { return }   # Q
@@ -637,12 +634,12 @@ if ($null -eq $ports) { return }   # Q
 | `Get-FileFromUrl -Url -OutputPath` | `Helpers/` | Downloads over TLS 1.2 with the progress bar hidden; returns `$true` / `$false` |
 | `New-Password` / `ConvertTo-WordIndex` | `Helpers/` | Zulu's deterministic passwords: MD5 of seed + username, mapped onto `wordlist.txt`. **Don't change the algorithm or the wordlist.** Teammates regenerate the same passwords on other machines |
 | `Test-IsAdministrator` | `Helpers/` | Whether the session is elevated |
+| `Stop-ScreenFreeze` | `Helpers/` | Turns off console QuickEdit so a click cannot freeze the run. Called first in `Invoke-WindowsHardening`. Idempotent, never throws, no-op without a console or off Windows |
 | `Test-HostAddress -Address` | `Helpers/` | Whether a string is a full IPv4 address, an IPv6 address or a host name. Stricter than `[ipaddress]::TryParse`, which accepts `"10"` |
 | `Test-Prerequisites` | `Helpers/` | Pre-flight: admin (throws if not), OS and PowerShell version (warnings) |
-| `Get-FirewallPortOptions [-IsDC]` | `Network/` | The suggested scored and AD ports as `Read-Choice` options; `-IsDC` marks the AD ports as defaults |
-| `Get-FirewallPortDescription -Port` | `Network/Add-FirewallPort.ps1` | Port name from `ports.json`, with a fallback (internal) |
-| `Set-FirewallAllowRule -Port -Protocol` | `Network/Add-FirewallPort.ps1` | Creates or re-enables `Allow <proto> <port>` without duplicating it, and warns about Block rules that would override it (internal). Use it rather than calling `New-NetFirewallRule` directly |
-| `Show-Users` | `Helpers/` | Lists enabled and disabled users with their groups (slow on a DC: one query per group per user) |
+| `Get-FirewallProfileOptions` (private) | `Network/Set-FirewallConfiguration.ps1` | The catalog profiles as `Read-Choice` options (Key = number, Value = profile name); the local firewall flow is baseline (not asked) -> profiles -> remote access -> additional ports |
+| `Get-FirewallPortDescription -Port` | `Network/Set-FirewallAllowRule.ps1` | Port label from the `FirewallProfiles.psd1` catalog (`Get-FirewallPortLabel`), with a fallback (internal) |
+| `Set-FirewallAllowRule -Port -Protocol` | `Network/Set-FirewallAllowRule.ps1` | Creates or re-enables `Allow <proto> <port>` without duplicating it, and warns about Block rules that would override it (internal). Use it rather than calling `New-NetFirewallRule` directly |
 
 ---
 
@@ -735,6 +732,8 @@ The four exported ASR commands and supported public parameters are:
 | `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel`, `-ExclusionPath` |
 | `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
 | `Get-DomainAsrAuditEvent` | `-Since`, `-Summary`, `-State` |
+
+`CCDC v1 User Rights` is the one domain GPO authored at run time instead of imported: `Link-DomainUserRightsGpo` calls `New-GPO` if absent, then `Set-CcdcGpoPrivilegeRight` writes `SeDebugPrivilege = *S-1-5-32-544` into the GPO's `GptTmpl.inf` and `Add-CcdcGpoLink` links it enforced to the domain root.
 
 Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies both ASR backups under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
 

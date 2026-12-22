@@ -45,9 +45,17 @@ function Invoke-WindowsHardening {
         Local only. Ports to allow. Alias: -f. On a domain controller use -FirewallPortRulesToAdd.
     .PARAMETER AdditionalPorts
         Local only. Extra ports to allow. Alias: -ap.
+    .PARAMETER FirewallProfiles
+        Local only. Service profiles to allow inbound: Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping. Asked at the firewall step when omitted (none with -NoPrompt).
+    .PARAMETER IncludeOptionalPorts
+        Local only. Also allow the chosen profiles' optional entries (SQL Browser 1434, MySQL X 33060, SNMP traps out 162).
     .PARAMETER ManagementPorts
-        Local only. Remote-access ports kept open in addition to TCP 22.
-        Defaults to RDP 3389 and WinRM 5985/5986. Pass an empty array to keep only SSH.
+        Local only. Remote-access ports to keep open: 22 = SSH, 3389 = RDP, 5985/5986 = WinRM (each its own rule).
+        Defaults to none (nothing remote stays open); pass e.g. 22,3389,5985,5986 to keep all of them.
+    .PARAMETER FirewallMode
+        Local only. Policy (default) writes the firewall to the local Group Policy store like the domain baseline; Direct is the previous live-firewall behavior.
+    .PARAMETER OutboundPorts
+        Local only. Extra outbound TCP ports to allow in policy mode (for example 9997 for Splunk).
     .PARAMETER SkipVss
         Local only. Skip the pre-hardening VSS snapshot.
     .PARAMETER OptIn
@@ -130,7 +138,11 @@ function Invoke-WindowsHardening {
         [switch]$SkipFirewall,
         [Alias('f')][string[]]$FirewallPorts,
         [Alias('ap')][string[]]$AdditionalPorts,
-        [int[]]$ManagementPorts = @(3389, 5985, 5986),
+        [string[]]$FirewallProfiles,
+        [switch]$IncludeOptionalPorts,
+        [int[]]$ManagementPorts = @(),
+        [ValidateSet('Policy', 'Direct')][string]$FirewallMode,
+        [int[]]$OutboundPorts,
         [switch]$SkipVss,
         [string[]]$OptIn,
         [string[]]$SkipSection,
@@ -164,6 +176,9 @@ function Invoke-WindowsHardening {
         [Alias('dwrm')][switch]$DisableWinRM,
         [switch]$PreserveManagementPort
     )
+
+    # A stray click in a QuickEdit console freezes output; turn it off before anything else (idempotent, never fatal).
+    Stop-ScreenFreeze
 
     $bound = $PSBoundParameters
     $isSupplied = { param([string]$Name) $bound.ContainsKey($Name) -and -not ($bound[$Name] -is [switch] -and -not $bound[$Name].IsPresent) }

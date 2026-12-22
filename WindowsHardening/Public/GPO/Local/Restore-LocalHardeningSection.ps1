@@ -24,9 +24,9 @@ function Restore-LocalHardeningSection {
         named sections' captured registry values, stored Registry.pol records and security template
         settings back. Live values and stored policy records are independent captured states and are
         restored independently; unrelated values and records are untouched. A firewall section imports the
-        captured firewall.wfw, which replaces the WHOLE Windows Firewall policy, and is refused unless
-        SSH TCP 22 can be preserved and verified (including when a GPO-delivered rule or local-rule-merge
-        setting conflicts). Use -WhatIf to preview. A later policy refresh can re-apply stored policy over
+        captured firewall.wfw, which replaces the WHOLE Windows Firewall policy, and is refused when
+        a GPO-delivered local-rule-merge setting would ignore local rules. The restore puts back exactly what
+        was captured; it never opens or verifies any port (TCP 22 included). Use -WhatIf to preview. A later policy refresh can re-apply stored policy over
         restored live values. Shared-step effects (passwords, account removal, VSS, Splunk) are not undone.
         See docs/local-section-restore.md.
     .PARAMETER BackupPath
@@ -53,11 +53,10 @@ function Restore-LocalHardeningSection {
     $plan = Read-LocalRestoreCapture -BackupPath $BackupPath -Section $Section
     $policyFile = Get-LocalBackupRegistryRoot -PolicyRoot $PolicyPath
 
-    # Read-only SSH preflight: refuse before anything changes when SSH cannot be preserved.
-    if ($plan.Firewall.Count -gt 0) {
-        Assert-FirewallLocalRulesMergeable
-        Confirm-FirewallSshAllowRule -VerifyOnly
-    }
+    # Read-only preflight: refuse before anything changes when local firewall rules cannot take effect.
+    # The restore puts back exactly what the backup captured; it never opens or proves any port (not 22 either).
+    # Same logic as the hardening step: the False our own local policy store wrote is not a domain GPO (refresh and residue handling included).
+    if ($plan.Firewall.Count -gt 0) { Assert-FirewallPolicyMergeable }
 
     $actions = @(Format-LocalRestoreAction -Plan $plan)
     $limit = 'A later policy refresh can re-apply stored policy over restored live values; live 1 with stored 0 is a valid captured state.'
@@ -129,17 +128,19 @@ function Restore-LocalHardeningSection {
         }
         $done.Add("live values ($($plan.Targets.Count))")
 
-        # 5. Firewall: whole-policy import, then re-prove SSH.
+        # 5. Firewall: put back the captured policy exactly; no port is opened or verified afterwards.
         foreach ($f in $plan.Firewall) {
+            if ($f.PolicyPath) {
+                $stage = 'firewall local policy restore'
+                $snap = Get-Content -LiteralPath $f.PolicyPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                Restore-FirewallPolicySnapshot -Snapshot $snap
+                $done.Add("firewall local policy ($($f.SectionId))")
+                continue
+            }
             $stage = 'firewall import'
             $r = Invoke-LocalRestoreNetsh -ArgumentList @('advfirewall', 'import', $f.Path)
             if ($null -eq $r -or $r.ExitCode -isnot [int] -or $r.ExitCode -ne 0) { throw "netsh advfirewall import failed (exit $(if ($r) { $r.ExitCode } else { '<none>' })): $(if ($r) { $r.Output })" }
             $done.Add("firewall import ($($f.SectionId))")
-            $stage = 'firewall SSH verification'
-            Assert-FirewallLocalRulesMergeable
-            $null = Set-FirewallAllowRule -Port 22 -Protocol TCP
-            Confirm-FirewallSshAllowRule
-            $done.Add('SSH TCP 22 verified')
         }
     } catch {
         $ex = New-Object System.InvalidOperationException("Section restore failed during '$stage': $($_.Exception.Message) Completed before the failure: $(if ($done.Count) { $done -join '; ' } else { 'nothing' }). The backup at '$($plan.BackupPath)' is unchanged.", $_.Exception)
