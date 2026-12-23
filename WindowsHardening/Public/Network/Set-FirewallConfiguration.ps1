@@ -373,8 +373,7 @@ function Get-FirewallProfileOptions {
         $i++
         $rows = @(Get-FirewallProfilePorts -Name $info.Name -Direction Inbound)
         $ports = @($rows | ForEach-Object { "$($_.Protocol) $(($_.Ports -join ','))".Trim() }) -join '; '
-        $tag = if ($info.Scored) { ' [scored]' } else { '' }
-        @{ Key = "$i"; Label = ("{0,-12} {1} ({2}){3}" -f $info.Name, $info.Label, $ports, $tag); Value = $info.Name; Default = $false }
+        @{ Key = "$i"; Label = ("{0,-12} {1} ({2})" -f $info.Name, $info.Label, $ports); Value = $info.Name; Default = $false }
     }
 }
 

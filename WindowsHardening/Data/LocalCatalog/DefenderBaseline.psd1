@@ -1,5 +1,5 @@
 @{
-    # Default-on local Defender policy keys (candidates D1-D13, task 19; default-on by user direction 2026-12-14). Mirrors CCDC v1 Defender Baseline as local policy.
+    # Default-on local Defender policy keys (candidates D1-D13, task 19; default-on by user direction 2026-12-14). Mirrors CCDC v1 Domain Common Baseline as local policy.
     # Policy keys pin these settings: the module Enable-Defender Set-MpPreference calls can no longer change them while
     # the section is applied. Not frozen-step coverage (FrozenSteps New). ASR, Network Protection and Controlled Folder
     # Access (D15, D16) are held or excluded; see docs/local-catalog/candidates.md.
@@ -7,13 +7,13 @@
     DisplayName       = 'CCDC v1 Local Defender Baseline'
     Title             = 'Defender Baseline'
     Description       = 'Default-on Defender policy keys: real-time, behavior, IOAV, on-access and script scanning on; heuristics, archive and removable-drive scanning on; MAPS Advanced; block at first sight; PUA protection; automatic server-role exclusions kept; update signatures on startup.'
-    Purpose           = 'Policy-key equivalent of the module Enable-Defender preference calls, mirroring the CCDC v1 Defender Baseline GPO subset that is safe to review per entry. Gives standalone machines the same Defender posture as domain members.'
-    DomainCounterpart = @('CCDC v1 Defender Baseline')
+    Purpose           = 'Policy-key equivalent of the module Enable-Defender preference calls, mirroring the CCDC v1 Domain Common Baseline GPO subset that is safe to review per entry. Gives standalone machines the same Defender posture as domain members.'
+    DomainCounterpart = @('CCDC v1 Domain Common Baseline')
     FrozenSteps       = 'New'
     Channels          = @('RegistryPolicy')
     Gate              = 'None'
     DefaultEnabled    = $true
-    ApplySemantics    = 'Default-on (Gate None, user direction 2026-12-14): applied on every local run unless skipped with -SkipSection DefenderBaseline. KNOWN THIRD-PARTY AV TENSION: these registry policy pins keep Defender real-time and behavior monitoring on and cannot be overridden by Set-MpPreference, so on a box with a third-party AV they force Defender on alongside it; the Enable-Defender gate (2026-12-14) stands down in that case but the policy pins still apply, and the machinery must warn. The policy keys pin these settings, so the module Enable-Defender Set-MpPreference calls can no longer change them while the section is applied (Enable-Defender reports them as policy-managed). With a third-party AV registered the module leaves real-time and behavior monitoring alone; the machinery must warn before pinning them on. Precedence: on domain members the CCDC v1 Defender Baseline GPO wins over local policy.'
+    ApplySemantics    = 'Default-on (Gate None, user direction 2026-12-14): applied on every local run unless skipped with -SkipSection DefenderBaseline. KNOWN THIRD-PARTY AV TENSION: these registry policy pins keep Defender real-time and behavior monitoring on and cannot be overridden by Set-MpPreference, so on a box with a third-party AV they force Defender on alongside it; the Enable-Defender gate (2026-12-14) stands down in that case but the policy pins still apply, and the machinery must warn. The policy keys pin these settings, so the module Enable-Defender Set-MpPreference calls can no longer change them while the section is applied (Enable-Defender reports them as policy-managed). With a third-party AV registered the module leaves real-time and behavior monitoring alone; the machinery must warn before pinning them on. Precedence: on domain members the CCDC v1 Domain Common Baseline GPO wins over local policy.'
     Verification      = 'Read-only: LGPO /parse of the machine policy plus registry reads of each value under the Defender policy keys. Reports NoEvidence where the read cannot run; never mutates and never downloads.'
     BackupKeys        = @(
         'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender',
@@ -42,7 +42,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -65,7 +65,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -88,7 +88,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -111,7 +111,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -134,7 +134,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -157,7 +157,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -180,7 +180,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -226,7 +226,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value, also 2 (Advanced), per user decision 2026-12-12; domain and local are aligned. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value, also 2 (Advanced), per user decision 2026-12-12; domain and local are aligned. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'Enabled'
         }
@@ -249,7 +249,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
@@ -295,7 +295,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'Enabled'
         }

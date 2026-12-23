@@ -42,7 +42,7 @@ param(
 
     $work = Join-Path ([IO.Path]::GetTempPath()) "CCDC-Win-Module-$([guid]::NewGuid().ToString('N'))"
     $zip = Join-Path $work 'WindowsHardening.zip'
-    $stagedModule = Join-Path $work 'WindowsHardening'
+    $stagedModule = Join-Path (Join-Path $work 'extracted') 'WindowsHardening'
     $moduleDestination = Join-Path $Destination 'WindowsHardening'
     $previousModule = Join-Path $Destination "WindowsHardening.previous-$([guid]::NewGuid().ToString('N'))"
 
@@ -65,7 +65,16 @@ param(
         }
         if ((Get-Item -LiteralPath $zip -ErrorAction Stop).Length -eq 0) { throw 'The downloaded module ZIP is empty.' }
 
-        Expand-Archive -LiteralPath $zip -DestinationPath $work -Force -ErrorAction Stop
+        # .NET extraction (same as the module's Expand-Zip; the loader runs before the module exists, so it is inlined).
+        # Faster than Expand-Archive on 5.1 and works for any file name. ExtractToDirectory cannot overwrite, so it
+        # extracts into a fresh sub-folder of the work folder.
+        $extractRoot = Join-Path $work 'extracted'
+        try {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $extractRoot)
+        } catch {
+            throw "Could not extract the module ZIP (it may be corrupt or incomplete): $($_.Exception.Message)"
+        }
         if (-not (Test-Path -LiteralPath (Join-Path $stagedModule 'WindowsHardening.psd1') -PathType Leaf)) {
             throw 'The archive must contain WindowsHardening/WindowsHardening.psd1 at its root.'
         }

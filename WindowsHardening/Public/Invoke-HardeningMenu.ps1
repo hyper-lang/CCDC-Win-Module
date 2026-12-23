@@ -17,8 +17,6 @@
 
         [int[]]$AdditionalPorts,
 
-        [switch]$PreserveManagementPort,
-
         [string]$SplunkIP,
 
         [string]$SaltPhrase,
@@ -149,7 +147,7 @@
                 # Each run gets a fresh State (own log, summary and root-start flag); the dispatcher
                 # detects the role, so role-inappropriate arguments are rejected there, before startup.
                 $runArgs = @{}
-                foreach ($name in 'FirewallPorts', 'AdditionalPorts', 'PreserveManagementPort', 'SplunkIP', 'SaltPhrase',
+                foreach ($name in 'FirewallPorts', 'AdditionalPorts', 'SplunkIP', 'SaltPhrase',
                     'OptIn', 'SkipSection', 'SkipChannel', 'AccessRestriction', 'SkipFirewall', 'SkipVss',
                     'SkipPasswordChange', 'SkipAdminUserRemoval', 'SkipSplunk', 'NoPrompt') {
                     if (-not $menuBound.ContainsKey($name)) { continue }

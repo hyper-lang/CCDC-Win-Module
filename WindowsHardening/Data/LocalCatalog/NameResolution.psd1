@@ -15,12 +15,11 @@
     #   mDNS   HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters      EnableMDNS      = 0 (Win10 1703+/2019+)
     #   WPAD   HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp  DisableWpad = 1
     #   NetBIOS name service  HKLM\SYSTEM\CurrentControlSet\Services\NetBT\Parameters  NodeType = 2 (P-node)
-    # NetBIOS: per-interface NetbiosOptions (Services\NetBT\Parameters\Interfaces\Tcpip_{GUID}) is the only value that
-    # truly disables NetBIOS over TCP/IP, but it is per adapter GUID (a GPO registry value cannot wildcard subkeys) and DHCP
-    # option 001 can override it, so it is not deliverable through the local policy store. NodeType = 2 is the global,
-    # GPO-deliverable value (the Microsoft security baseline setting 'MS Security Guide: NetBT NodeType configuration'):
-    # P-node sends no NetBIOS name-query broadcasts, which closes the NBT-NS poisoning path (Responder). It does NOT close
-    # the NetBT listeners on UDP 137/138 and TCP 139; blocking those is a firewall matter (see task 044 plan).
+    # NetBIOS: NetBIOS over TCP/IP is no longer disabled per adapter (the per-interface NetbiosOptions script was removed in
+    # task 085); only the global NetBT NodeType = 2 below applies. NodeType = 2 is the GPO-deliverable value (the Microsoft
+    # security baseline setting 'MS Security Guide: NetBT NodeType configuration'): P-node sends no NetBIOS name-query
+    # broadcasts, which closes the NBT-NS poisoning path (Responder). It does NOT close the NetBT listeners on UDP 137/138
+    # and TCP 139, and this task adds no firewall block for them.
     Id                = 'NameResolution'
     DisplayName       = 'CCDC v1 Local Name Resolution'
     Title             = 'Name Resolution'

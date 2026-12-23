@@ -22,16 +22,16 @@ $script:CcdcGpoDraftAliases = @{
     'Mail Servers Firewall Policy' = 'CCDC v1 Mail Firewall Role'
 }
 $script:CcdcCoreDraftGpos = @(
-    'CCDC v1 Defender Baseline', 'CCDC v1 Domain Common Baseline'
+    'CCDC v1 Domain Common Baseline'
     'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline'
-    'CCDC v1 FTP Access', 'CCDC v1 GPO Update Interval', 'CCDC v1 Mail Firewall Role'
+    'CCDC v1 GPO Update Interval'
     'CCDC v1 MSSQL Role', 'CCDC v1 RDP Access', 'CCDC v1 SMB Access'
     'CCDC v1 Splunk Outbound', 'CCDC v1 SSH Access', 'CCDC v1 Web Browsing Outbound'
     'CCDC v1 Web Firewall Role', 'CCDC v1 WinRM Access'
 )
 $script:CcdcAdditionalDraftGpos = @(
-    'CCDC v1 ADCS Access', 'CCDC v1 Custom Firewall Port Exception'
-    'CCDC v1 Linux SSH Logon', 'CCDC v1 MySQL-MariaDB Ports', 'CCDC v1 Ping Access'
+    'CCDC v1 ADCS Access', 'CCDC v1 Custom Firewall Port Exception', 'CCDC v1 FTP Access'
+    'CCDC v1 Linux SSH Logon', 'CCDC v1 Mail Firewall Role', 'CCDC v1 MySQL-MariaDB Ports', 'CCDC v1 Ping Access'
     'CCDC v1 SNMP Access', 'CCDC v1 SQL Browser Access', 'CCDC v1 XAMPP Ports'
 )
 $script:CcdcRequiredDraftGpos = @($script:CcdcCoreDraftGpos + $script:CcdcAdditionalDraftGpos)

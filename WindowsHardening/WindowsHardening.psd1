@@ -27,7 +27,7 @@
         'Link-DomainFirewallGpo'
         'Link-DomainSplunkOutboundGpo'
         'Link-DomainGpoUpdateInterval'
-        'Link-DomainGoodGpo'
+        'Link-DomainCommonBaselineGpo'
         'Link-DomainUserRightsGpo'
         'Link-DomainAdvancedAuditGpos'
         'Link-DomainAsrGpo'
@@ -52,7 +52,6 @@
         # -- Public/Services/ ------------------------------------------------
         'Enable-Defender'
         'Disable-LegacyRemoteTools'
-        'Disable-NetbiosOverTcpip'
         'Install-AppControl'
 
         # -- Public/TH-IR/ ----------------------------------------------------

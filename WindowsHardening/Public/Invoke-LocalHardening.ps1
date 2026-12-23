@@ -14,13 +14,12 @@
 #      Set-FirewallConfiguration gets the one-shot firewall export as -BackupPath.
 #      It writes the firewall to the LOCAL GPO store like the domain GPO.
 #      Import-LocalPolicy gets the capture token. There is no readback step in production.
-#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/11). Selection
-#      and the backup use a superset selection (RDP/WinRM close-down gates added); the
-#      answer narrows the selection again before the firewall and the bulk import.
+#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/11); it only
+#      chooses which firewall allows stay and never changes the policy selection.
 #   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement no longer exists
 #   (removed in task 039), so SSH, RDP and WinRM stay as they are. Its two always-on parts that were kept
-#   (Remote Registry off, Telnet client removed) are Disable-LegacyRemoteTools at Local 7/11 (task 059); per-adapter NetBIOS off is
-#   Disable-NetbiosOverTcpip at Local 8/11.
+#   (Remote Registry off, Telnet client removed) are Disable-LegacyRemoteTools at Local 7/11 (task 059). NetBIOS is no longer
+#   switched off per adapter (task 085); only the NameResolution catalog entry NodeType = 2 applies.
 
 function Invoke-LocalHardening {
     <#
@@ -33,8 +32,8 @@ function Invoke-LocalHardening {
         available) and the operator has not already given -ManagementPorts, -AccessRestriction or -FirewallPorts,
         it asks at the firewall step (Local 4/11) which remote access the box needs (SSH, RDP, WinRM; Enter or None
         closes all of them, with a warning that closing a channel cuts off anyone connected over it) and applies
-        exactly that: only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the
-        channels not chosen. With -NoPrompt, or with no console to answer, nothing remote stays open unless
+        exactly that: only the chosen ports stay open. The local path never disables or reconfigures RDP,
+        WinRM or sshd itself; the choice only decides which firewall allows stay. With -NoPrompt, or with no console to answer, nothing remote stays open unless
         -ManagementPorts names it (e.g. 22,3389) and it never waits on input. There is no Restore of the whole run;
         use Restore-LocalHardeningSection with the backup folder for a per-section revert.
         Machinery*Stub fixture sections are only used with -AllowFixtureSections.
@@ -49,9 +48,8 @@ function Invoke-LocalHardening {
     .PARAMETER SkipChannel
         Policy channels to leave out: RegistryPolicy, SecurityTemplate, Firewall.
     .PARAMETER AccessRestriction
-        Access channels (RDP, WinRM, SSH) whose restricting sections are applied. Never on by default and
-        -NoPrompt does not enable them. The interactive remote-access prompt adds the RDP/WinRM channels
-        it was not asked for.
+        Access channels (RDP, WinRM, SSH) whose gated catalog sections are applied. Never on by default and
+        -NoPrompt does not enable them. The shipped catalog has no such section, so this selects nothing today.
     .PARAMETER SkipFirewall
         Leave the firewall unchanged. -SkipChannel Firewall does the same.
     .PARAMETER OutboundPorts
@@ -67,7 +65,7 @@ function Invoke-LocalHardening {
         Remote-access ports to keep open (passed to Set-FirewallConfiguration):
         22 = SSH, 3389 = RDP, 5985/5986 = WinRM, each its own rule. Defaults to none: nothing remote stays
         open, so a session over a closed channel is cut off. Pass e.g. 22,3389,5985,5986 to keep all of them. When given, the interactive remote-access prompt is skipped; the prompt's answer
-        is exactly this parameter plus -AccessRestriction for the channels not chosen.
+        is exactly this parameter.
     .PARAMETER LgpoPath
         Operator-supplied LGPO.exe. Otherwise a usable local copy is used, or the official download after
         validation. LGPO is never bundled and offline hosts need this parameter.
@@ -136,10 +134,8 @@ function Invoke-LocalHardening {
     # Startup refreshes OS facts; confirm the role again with them.
     Assert-LocalHardeningAllowed -State $State
     # ---- remote-access prompt eligibility (task 031a): decided here, asked at the firewall step ----
-    # The prompt is asked at the firewall step (Local 4/11), where the operator expects it. Selection
-    # and the one-shot backup run before that, so they use a SUPERSET selection (the RDP and
-    # WinRM close-down gates added): the backup then covers RdpAccess and WinRmAccess whatever is
-    # answered. After the answer the selection is narrowed again before the policy import.
+    # The prompt is asked at the firewall step (Local 4/11), where the operator expects it. It only
+    # chooses which remote-access firewall allows stay; it never changes the policy selection.
     # The prompt fires only with a real console to answer it. Under -NoPrompt, or when input is not an
     # interactive console (remote SSH, WinRM, scheduled task), it never waits: Read-Host would block
     # forever there (a December 2026 lab run stalled at the Splunk prompt). An explicit -ManagementPorts,
@@ -150,8 +146,7 @@ function Invoke-LocalHardening {
 
     # ---- read-only resolution: selection, LGPO ----
     if (-not $State.Context.OS) { throw 'Local hardening needs detected OS facts; OS detection failed.' }
-    $selectionAccess = if ($promptWillFire) { @(@($AccessRestriction) + 'RDP' + 'WinRM' | Where-Object { $_ } | Select-Object -Unique) } else { @($AccessRestriction) }
-    $selectArgs = @{ OsFacts = $State.Context.OS; OptIn = $OptIn; SkipSection = $SkipSection; SkipChannel = $SkipChannel; AccessRestriction = $selectionAccess }
+    $selectArgs = @{ OsFacts = $State.Context.OS; OptIn = $OptIn; SkipSection = $SkipSection; SkipChannel = $SkipChannel; AccessRestriction = @($AccessRestriction) }
     if ($CatalogPath) { $selectArgs.CatalogPath = $CatalogPath }
     if ($NoPrompt) { $selectArgs.NoPrompt = $true }
     if ($AllowFixtureSections) { $selectArgs.AllowFixtureSections = $true }
@@ -227,13 +222,10 @@ function Invoke-LocalHardening {
 
     # ---- one profile + remote-access prompt (031a, task 057), asked at the firewall step ----
     # Remote access is no longer a separate question: SSH, RDP and WinRM are entries in the single
-    # firewall-profile list (Read-FirewallProfileChoice). The choice is still expressed with
-    # parameters that already exist: -ManagementPorts for the firewall allows and -AccessRestriction
-    # for the RdpAccess / WinRmAccess close-down sections. Polarity is deliberate: those sections
-    # DENY RDP / turn WinRM auto-config off, so a channel NOT chosen is restricted, and a chosen one is
-    # simply left alone (never denied). -OptIn cannot select them: Select-LocalSection rejects access
-    # channels passed as -OptIn. The chosen profiles are handed to Set-FirewallConfiguration, which
-    # then asks the additional-ports question straight after.
+    # firewall-profile list (Read-FirewallProfileChoice). The choice is expressed with the existing
+    # -ManagementPorts parameter for the firewall allows. A channel not chosen only loses its
+    # firewall allow; RDP, WinRM and sshd themselves are never touched. The chosen profiles are
+    # handed to Set-FirewallConfiguration, which then asks the additional-ports question straight after.
     $promptProfiles = $null
     $promptIncludeOptional = $false
     if ($promptEligible -and -not $promptWillFire) {
@@ -252,33 +244,13 @@ function Invoke-LocalHardening {
                 $ManagementPorts = $newPorts
                 $promptSetManagementPorts = $true
             }
-            $restrict = @()
-            if ($remoteAccess -notcontains 'RDP') { $restrict += 'RDP' }
-            if ($remoteAccess -notcontains 'WinRM') { $restrict += 'WinRM' }
-            foreach ($gate in $restrict) {
-                $sectionId = if ($gate -eq 'RDP') { 'RdpAccess' } else { 'WinRmAccess' }
-                if ($SkipSection -contains $sectionId) {
-                    Write-Status -Level Warning "Remote-access choice closes $gate, but $sectionId is in -SkipSection, so the policy close-down will not apply (the firewall port still closes)." -State $State
-                } elseif ($SkipChannel -contains 'RegistryPolicy') {
-                    Write-Status -Level Warning "Remote-access choice closes $gate, but the RegistryPolicy channel is skipped, so the policy close-down will not apply (the firewall port still closes)." -State $State
-                }
-            }
-            $AccessRestriction = $restrict
             $keptPorts = @(@($ManagementPorts) | Sort-Object -Unique)
             $chosenText = if ($remoteAccess.Count -gt 0) { $remoteAccess -join ', ' } else { 'none' }
-            $restrictedText = if ($restrict.Count -gt 0) { $restrict -join ', ' } else { 'none' }
-            Write-Status "Remote access chosen: $chosenText; firewall keeps $(if ($keptPorts.Count -gt 0) { 'TCP ' + ($keptPorts -join ', ') } else { 'no remote-access port' }); close-down applies for: $restrictedText" -State $State
+            Write-Status "Remote access chosen: $chosenText; firewall keeps $(if ($keptPorts.Count -gt 0) { 'TCP ' + ($keptPorts -join ', ') } else { 'no remote-access port' })" -State $State
         } catch {
             Write-Status -Level Warning "Firewall profile / remote-access prompt failed ($($_.Exception.Message)); failing closed: ALL remote access (SSH 22, RDP 3389, WinRM 5985/5986) is being closed. Re-run and choose a channel, or pass -ManagementPorts, to keep one open." -State $State
-            $ManagementPorts = @(); $promptSetManagementPorts = $true; $AccessRestriction = @('RDP', 'WinRM'); $promptProfiles = $null
+            $ManagementPorts = @(); $promptSetManagementPorts = $true; $promptProfiles = $null
         }
-        # Narrow the selection to the answer, before the firewall and the bulk import use it. The
-        # superset selection was a superset of this one, so the backup still covers it.
-        $narrowArgs = $selectArgs.Clone()
-        $narrowArgs.AccessRestriction = @($AccessRestriction)
-        $selection = Select-LocalSection @narrowArgs
-        $policyEntries = @(@($selection.Selected) | ForEach-Object { @($_.Entries) } | Where-Object { $_ -and ($policyChannels -ccontains [string]$_.Channel) })
-        $policyWillRun = ($policyEntries.Count -gt 0)
     }
 
     # ---- firewall: the chosen remote-access ports (22, 3389, 5985/5986) kept, reusing the one-shot export ----
@@ -364,21 +336,6 @@ function Invoke-LocalHardening {
         Disable-LegacyRemoteTools -SkipRemoteRegistry:(@($selection.SelectedIds) -notcontains 'CommonBaseline') -State $State -StepLabel 'Local 7/11'
     } catch {
         Write-Status -Level Warning "Disable-LegacyRemoteTools did not complete ($($_.Exception.Message)); continuing." -State $State
-    }
-
-    # Per-adapter NetBIOS over TCP/IP off (task 059), in addition to the NodeType catalog entry. Follows the
-    # NameResolution section; captured values go next to the pre-run backup. Failure is reported and the run continues.
-    if (@($selection.SelectedIds) -contains 'NameResolution') {
-        try {
-            $netbiosBackup = if ($capture -and $capture.Path) { $capture.Path } elseif ($BackupPath) { $BackupPath } else { $null }
-            $netbiosArgs = @{ State = $State; StepLabel = 'Local 8/11' }
-            if ($netbiosBackup) { $netbiosArgs.BackupPath = $netbiosBackup }
-            Disable-NetbiosOverTcpip @netbiosArgs
-        } catch {
-            Write-Status -Level Warning "Disable-NetbiosOverTcpip did not complete ($($_.Exception.Message)); continuing." -State $State
-        }
-    } else {
-        Write-Status -Level Skip 'NetBIOS over TCP/IP left alone (NameResolution section not selected)' -State $State
     }
 
     if ($SkipSplunk) {

@@ -84,7 +84,7 @@ The loader does the following:
 4. Downloads the prebuilt module ZIP, `<base URL>/WindowsHardening.zip`, where the base
    URL is the loader's own `$CcdcBaseUrl` (see "Download base URL" below).
    `-ModuleZipUri` overrides this direct ZIP URL.
-5. Checks that the ZIP is not empty, extracts it to a temporary work folder, requires
+5. Checks that the ZIP is not empty, extracts it with .NET `ZipFile.ExtractToDirectory` (as `Expand-Zip` does; a corrupt ZIP gives a clean error) into a fresh temporary folder, requires
    `WindowsHardening/WindowsHardening.psd1` at the archive root, and validates the
    manifest with `Test-ModuleManifest`.
 6. Installs only the `WindowsHardening` module under `-Destination` (default
@@ -385,12 +385,12 @@ ordinal ordering, no content timestamps, and fixed 1980 zip times. Regenerate it
 | `sections/<Id>/registry.txt` | LGPO `/t` text for that section |
 | `sections/<Id>/security.inf` | LGPO `/s` template for that section (UTF-16LE with BOM) |
 
-`Assert-LocalBundleCurrent` (build/test) compares a bundle with catalog-derived output and rejects it as **altered** or **stale**.
+`Assert-LocalBundleCurrent` (build/test; lives in the build repository's module-only helpers, not in the shipped module) compares a bundle with catalog-derived output and rejects it as **altered** or **stale**.
 
 ### Local firewall catalog (`Data/FirewallProfiles.psd1`, `Private/FirewallProfiles.ps1`)
 
 The local firewall port catalog is one literal-only data file: `Baseline` (always allowed; entries carry a `Scope` of `All`, `DomainJoined`, `DC` or `Splunk`), `Profiles` (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping and the remote-management profiles SSH 22, RDP 3389, WinRM 5985/5986; those three carry `Remote = $true`, which only drives the RDP/WinRM close-down when not chosen (there is no SSH-assurance/lockout check any more); they are never pre-selected) and `Labels` (a name for every port shown). There is no separate management table and no other profile may contain a remote-management port. The domain side does not read it (domain rules live in the GPO backups); a build-repo suite pins the catalog to those backups and lists every deliberate difference. Adding a profile is a data change only.
-Read it only through the Private helpers (not exported): `Get-FirewallProfileCatalog [-Path] [-Refresh]`, `Get-FirewallProfileNames`, `Get-FirewallProfileInfo [-Name]` (Name/Label/Scored/Order), `Get-FirewallProfilePorts -Name <profile[]> [-Direction Inbound|Outbound|Both] [-IncludeOptional]`, `Get-FirewallBaselinePorts [-Scope ...] [-Direction ...]`, `Get-FirewallManagementPorts` and `Get-FirewallPortLabel -Port '<n>|<low-high>'` (`$null` when unlabelled). The port-row output shape is documented in the comment-based help of `Get-FirewallProfilePorts`. A missing or malformed file throws; there is no fallback.
+Read it only through the Private helpers (not exported): `Get-FirewallProfileCatalog [-Path] [-Refresh]`, `Get-FirewallProfileNames`, `Get-FirewallProfileInfo [-Name]` (Name/Label/Order), `Get-FirewallProfilePorts -Name <profile[]> [-Direction Inbound|Outbound|Both] [-IncludeOptional]`, `Get-FirewallBaselinePorts [-Scope ...] [-Direction ...]` and `Get-FirewallManagementPorts`. `Get-FirewallPortLabel -Port '<n>|<low-high>'` (`$null` when unlabelled) has no product caller and lives in the build repository's module-only helpers; tests load it with `Import-ModuleOnlyFunction`. The port-row output shape is documented in the comment-based help of `Get-FirewallProfilePorts`. A missing or malformed file throws; there is no fallback.
 
 ### Artifact resolver and offline fallback (`Private/ArtifactResolver.ps1`)
 
@@ -438,11 +438,9 @@ if (-not $SkipPasswordChange) {
    the counters.
 3. Shows the OS and AD status, then runs `Test-Prerequisites`, which throws if the
    session isn't elevated.
-4. Runs the ordered leaf-function sequence shown above. The WinRM question comes before
-   firewall configuration so the TCP 5985/5986 allow rules match the service choice.
-   SMB hardening is step 6, and the RDP question follows it. Yes keeps each service enabled;
-   No disables it. `-NoPrompt` makes firewall configuration use supplied/default ports and
-   disables WinRM and RDP unless `-SkipWinRM`/`-PreserveManagementPort` or `-SkipRDP` is given;
+4. Runs the ordered leaf-function sequence shown above. RDP, WinRM and sshd are never
+   disabled; the firewall step only chooses which remote-access allows stay (profile prompt or
+   `-ManagementPorts`). `-NoPrompt` makes firewall configuration use supplied/default ports;
    required password and Splunk prompts still occur unless their values or skip switches are supplied.
 5. Shows the summary with `Show-OperationSummary`, appends this run's new
    `$global:Error` entries to `Desktop\hard.txt`, and prints the overall result.
@@ -450,10 +448,8 @@ if (-not $SkipPasswordChange) {
 **Prompts in a full run.** The Administrator password is prompted first unless a
 `-SaltPhrase` is supplied. Zulu then prompts for its seed if needed; Splunk prompts for its
 IP unless `-SplunkIP` or `-SkipSplunk` is supplied. Firewall setup asks for extra ports
-unless `-NoPrompt`; the WinRM choice precedes firewall configuration unless `-DisableWinRM`,
-`-SkipWinRM`, or `-PreserveManagementPort` was passed. The RDP choice follows SMB hardening
-unless `-DisableRDP` or `-SkipRDP` was passed. In a session that cannot prompt, both services
-are disabled and firewall uses its defaults.
+unless `-NoPrompt`. In a session that cannot prompt, no remote-access port stays open and
+firewall uses its defaults.
 Anything new that prompts needs a parameter that bypasses it.
 
 ---
@@ -714,7 +710,7 @@ The one exported ASR command and its supported public parameters are:
 
 `CCDC v1 User Rights` is the one domain GPO authored at run time instead of imported: `Link-DomainUserRightsGpo` calls `New-GPO` if absent, then `Set-CcdcGpoPrivilegeRight` writes `SeDebugPrivilege = *S-1-5-32-544` into the GPO's `GptTmpl.inf` and `Add-CcdcGpoLink` links it enforced to the domain root.
 
-Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies the ASR backup under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
+Invoke-DomainHardening applies ASR after the Domain Common Baseline, which carries the Defender policy values. The selected Core or full draft package supplies the ASR backup under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
 
 The command signature above matches their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
 

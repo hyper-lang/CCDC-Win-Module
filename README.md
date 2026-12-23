@@ -86,7 +86,7 @@ WindowsHardening/
 │   ├── GPO/         Domain GPO import/link operations and role firewall policies (including Backup-DomainGpos, Link-DomainFirewallGpo, Add-DomainFirewallPortRule, and related commands)
 │   ├── Users/       Set-AdministratorPassword, Create-CCDCUsers,
 │   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers
-│   ├── Network/     Set-FirewallConfiguration, Disable-NetbiosOverTcpip
+│   ├── Network/     Set-FirewallConfiguration
 │   ├── Services/    Enable-Defender, Disable-LegacyRemoteTools, Install-AppControl
 │   ├── TH-IR/       Install-Splunk, Install-SysInternals, Install-Fibratus, Install-NXLog
 │   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
@@ -144,7 +144,7 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/19`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Defender Baseline, at `Domain 12/19`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/19`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Domain Common Baseline (which carries the Defender policy values), at `Domain 12/19`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 
 Prerequisite inspection runs only on the DC executing the command. On each member server, inspect its own Defender state and platform version with `Get-MpComputerStatus`; domain GPO delivery does not establish that the local platform can enforce every rule. `Enable-Defender` runs only on the DC (best-effort, after the Defender Baseline GPO link step); it never configures member servers.
@@ -153,14 +153,17 @@ To change a rule's mode or add exclusions, edit the exported ASR GPO and re-expo
 
 To back the ASR GPO out, unlink or delete it. The run logs `Pre-hardening domain GPO backup: <path>`, a plain copy of every GPO; there is no automatic rollback.
 
-Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with no WMI filter, so it reaches workstations, member servers and DCs; the separate DC policy is linked to the Domain Controllers OU. The old `CCDC v1 Domain Audit` GPO is deleted after the new ones link. Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
+Domain advanced auditing is also applied by `Invoke-DomainHardening` using the Windows-exported backups under `Backups/DomainAudit` in the selected package. The server policy is domain-root linked with no WMI filter, so it reaches workstations, member servers and DCs; the separate DC policy is linked to the Domain Controllers OU. The old `CCDC v1 Domain Audit` GPO is retired and no longer shipped or deleted; delete a copy left by an older build by hand (GPMC or `Remove-GPO -Name 'CCDC v1 Domain Audit'`). Windows lab validation covered default-path application, startup and repeat application, refresh-failure gating, and full rollback. The final owned A-G acceptance run passed on a lab domain controller and member server running Windows Server 2019 build 17763 (A 4/4, B 9/9, C 11/11, D rerun 10/10, E 16/0, F 4/0, G 13/0, `VERDICT=COMMITTED`). It used Server 2019 rather than 2016; conditional and product-dependent features (IIS, Defender cloud) were exercised only where present, and Tamper Protection and other platform gates are not GPO-deliverable.
 
 By default, the run prompts for enabled Windows Server, Windows 10, and Windows 11
-computers for the common MSSQL, Web server, WinRM, SSH, RDP, FTP, SMB, and Mail roles.
+computers for the common MSSQL, Web server, WinRM, SSH, RDP, and SMB roles. FTP and Mail are
+additional GPOs (shipped in `GPO-Additional.zip`) and are offered in the additional-GPO prompt below.
 After those selections, it asks whether to link additional GPOs. If yes, choose one or
-more optional profiles, then select the computers for each profile. After those GPOs
-link, it asks "Link more additional GPOs?" and offers only the profiles not yet linked,
-repeating until you answer no or none remain. Optional profiles
+more optional profiles, then select the computers for each profile. Those GPOs link
+immediately, before the common baseline GPOs (AD CS links right after the firewall baseline,
+because it adds a rule to that GPO). It then asks "Link more additional GPOs?" and offers only
+the profiles not yet linked, repeating until you answer no or none remain; only then do the
+common baseline GPOs link. Profiles supplied through `-RoleServers` still link after the common roles. Optional profiles
 include SQL Browser, Linux SSH, SNMP, AD CS, Ping, XAMPP, and MySQL/MariaDB.
 Linux computer objects appear in the Linux SSH picker when their OS is identified as Linux
 or their OS attribute is blank. The Linux SSH GPO sets the Remote Interactive logon right
@@ -283,9 +286,9 @@ Invoke-HardeningMenu
 
 `Invoke-WindowsHardening` prompts for the Administrator password change, the Zulu salt phrase
 (`-SaltPhrase`) and the Splunk server IP (`-SplunkIP`, or `-SkipSplunk`) as needed; `-NoPrompt`
-skips the extra-port questions. RDP and WinRM are never disabled by the local path, so the
-legacy `-DisableRDP`/`-DisableWinRM` are rejected and `-SkipRDP`/`-SkipWinRM`/`-PreserveManagementPort`
-are accepted only as local no-ops. `-SkipFirewall` leaves firewall settings and rules untouched.
+skips the extra-port questions. RDP and WinRM are never disabled by the local path, so
+the old `-SkipRDP`/`-SkipWinRM`/`-DisableRDP`/`-DisableWinRM`/`-PreserveManagementPort` switches
+no longer exist (PowerShell reports an unknown parameter); use `-ManagementPorts` to choose remote-access firewall allows. `-SkipFirewall` leaves firewall settings and rules untouched.
 
 ---
 
@@ -304,8 +307,7 @@ Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Fire
 
 - **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth` adds
   the opt-in section (`DefenderBaseline` is default-on and requires review when using third-party antivirus; `LsaProtection` is default-on, sets RunAsPPL=2 like the domain Common Baseline, and needs a reboot that hardening never performs; skip it with `-SkipSection LsaProtection`); `-SkipSection`, `-SkipChannel` (RegistryPolicy, SecurityTemplate, Firewall) and the `-Skip*` step switches remove
-  work, and a skip beats an opt-in. Access sections (RDP, WinRM, SSH) are never on by default, and `-NoPrompt` does not enable them; only
-  `-AccessRestriction RDP|WinRM|SSH` (or the interactive remote-access prompt, for RDP/WinRM; SSH is only a firewall allow) does.
+  work, and a skip beats an opt-in. The local catalog has no RDP, WinRM or SSH policy section: the local path never disables or reconfigures RDP, WinRM or sshd, and remote access is only a firewall allow. (`-AccessRestriction` still exists for gated sections, but none ships.)
 - **Firewall (local policy mode, the only mode).** The local firewall is written through the **local GPO** (`-PolicyStore localhost`, the
   same registry-policy store the domain baseline uses), not as ordinary local rules. Profiles are set to Enabled, inbound Block, outbound Block,
   blocked-packet logging at 4096 KB, and local rules and local IPsec rules are ignored (`AllowLocalFirewallRules False`), so the policy
@@ -322,13 +324,12 @@ Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Fire
   forced open: by default none stays open. When run interactively, `Invoke-LocalHardening` asks at the firewall step (Local 4/11, after the backup)
   ONE question: the service profiles and SSH, RDP and WinRM are entries in the same list (remote access is not asked separately; Enter picks
   nothing and closes all remote access). The prompt first says that you will next be asked whether to open any additional ports, and that closing a
-  channel cuts off anyone connected over it, including SSH. The additional-ports question follows straight after the selection. Only the chosen ports stay open, and the RDP/WinRM close-down sections apply for the channels not chosen (SSH has no
-  close-down section; sshd is not touched). `-ManagementPorts` drives the same choice by parameter (default: none; `22` = SSH, `3389` = RDP,
+  channel cuts off anyone connected over it, including SSH. The additional-ports question follows straight after the selection. Only the chosen ports stay open; RDP, WinRM and sshd themselves are not touched. `-ManagementPorts` drives the same choice by parameter (default: none; `22` = SSH, `3389` = RDP,
   `5985,5986` = WinRM, e.g. `-ManagementPorts 22,3389,5985,5986` for all), and giving it — or `-AccessRestriction` or `-FirewallPorts` — skips the
   prompt. With `-NoPrompt`, or with no console to answer (remote SSH, WinRM, scheduled task), nothing remote stays open unless `-ManagementPorts`
-  names it, and the run never waits on input; the close-down policy sections stay opt-in there (`-AccessRestriction RDP,WinRM`). Breaking change:
+  names it, and the run never waits on input; Breaking change:
   unattended runs that relied on SSH, RDP or WinRM staying open must now pass `-ManagementPorts` (for example `22,3389,5985,5986`). If the
-  prompt itself fails the run fails closed: a warning says so, no remote-access port stays open and the RDP/WinRM close-down applies. Each chosen rule is proved in the active policy before the firewall is restricted
+  prompt itself fails the run fails closed: a warning says so, no remote-access port stays open. Each chosen rule is proved in the active policy before the firewall is restricted
   (and again afterwards); a run that chooses none warns that remote sessions will be cut off. A section restore puts back exactly what the backup captured and never re-opens or proves TCP 22 (or any port).
 - **IPv6.** The local run no longer touches the registry (`DisabledComponents`) and `-SkipIpv6` is gone. In policy mode the firewall step
   writes six `CCDC-IPv6-*` rules to the local policy store: block outbound protocol 41 and Teredo (UDP 3544); block routable IPv6 in and out
@@ -408,9 +409,9 @@ functions. They are standalone helpers you run by hand when you want them; each 
 `Install-EternalBluePatch` and `Enable-AdvancedAuditing` were removed in task 059: SMB1 is disabled by the
 SMB baseline, and auditing is delivered by the domain audit GPOs.
 
-### `Disable-LegacyRemoteTools` and `Disable-NetbiosOverTcpip`
+### `Disable-LegacyRemoteTools`
 
-Both run inside `Invoke-LocalHardening` (task 059) and can be called alone.
+Runs inside `Invoke-LocalHardening` (task 059) and can be called alone.
 
 - **`Disable-LegacyRemoteTools`** (`Local 7/11`): stops the Remote Registry service and sets it to Disabled, and removes the Telnet client
   (Windows feature `Telnet-Client` on Server, optional feature `TelnetClient` on Windows 10/11) without a restart. A failure in either
@@ -419,13 +420,9 @@ Both run inside `Invoke-LocalHardening` (task 059) and can be called alone.
   `CommonBaseline.RemoteRegistryDisabled`, so a `CommonBaseline` section restore puts the old value back.
   The Telnet client has no automatic restore: re-add it with `Install-WindowsFeature Telnet-Client` (Server) or
   `Enable-WindowsOptionalFeature -Online -FeatureName TelnetClient` (client). SSH, RDP and WinRM are untouched.
-- **`Disable-NetbiosOverTcpip`** (`Local 8/11`, only when the `NameResolution` section is selected): sets `NetbiosOptions = 2` on every
-  `Tcpip_*` interface that exists now, on top of the global `NodeType = 2` catalog entry. The previous per-interface values are saved to
-  `netbios-interfaces.json` inside the pre-run backup folder (the first capture is never overwritten) and each value is read back. Restore with
-  `Disable-NetbiosOverTcpip -Restore -BackupPath <backup folder>`. It does **not** cover adapters created later (a new NIC, a VPN or virtual adapter
-  keeps the DHCP default until the step runs again), and a listener that is already open may stay until a reboot or adapter rebind.
+- **NetBIOS:** there is no per-adapter step (`Disable-NetbiosOverTcpip` was removed in task 085). The `NameResolution` section sets only the global NetBT `NodeType = 2` (P-node: no NetBIOS name-query broadcasts); it does not unbind NetBIOS over TCP/IP or close UDP 137/138 and TCP 139.
 - **Domain side (task 062):** no separate GPO. The `CCDC v1 Domain Common Baseline` GPO sets Remote Registry to Disabled (`GptTmpl.inf`,
-  `[Service General Setting]`) and sets the NetBT `NodeType` registry policy to 2 (P-node, no NetBIOS name-query broadcasts). The same backup carries the six `CCDC-IPv6-*` firewall rules. The baseline carries **no startup scripts** (the Telnet client is removed by the local `Disable-LegacyRemoteTools` step; per-adapter NetBIOS-off stays local-only). There is no separate IPv6 Block GPO and nothing is written to a GPO at run time. A `CCDC v1 IPv6 Block` GPO left by an earlier build is not removed by the product: delete it by hand (GPMC, or `Remove-GPO -Name 'CCDC v1 IPv6 Block'`) once the new baseline is linked. The shipped Common Baseline backup `{2A60A930-1E3A-4531-9B2E-81F47067AEF8}` was made with `Tools/GpoBaseline/Add-BaselineAdditions.ps1`. 
+  `[Service General Setting]`) and sets the NetBT `NodeType` registry policy to 2 (P-node, no NetBIOS name-query broadcasts). The same backup carries the six `CCDC-IPv6-*` firewall rules. The baseline carries **no startup scripts** (the Telnet client is removed by the local `Disable-LegacyRemoteTools` step). There is no separate IPv6 Block GPO and nothing is written to a GPO at run time. A `CCDC v1 IPv6 Block` GPO left by an earlier build is not removed by the product: delete it by hand (GPMC, or `Remove-GPO -Name 'CCDC v1 IPv6 Block'`) once the new baseline is linked. The shipped Common Baseline backup `{208BD30B-B0F6-4577-9169-CB2FE880C194}` was made with `Tools/GpoBaseline/Add-BaselineAdditions.ps1`. 
 
 ### `Install-Splunk`
 
@@ -473,9 +470,6 @@ elevated session. With `-Force -Selection`, one of these four actions runs and r
 ```powershell
 # Interactive
 Invoke-HardeningMenu
-
-# Keep WinRM reachable during the full hardening run
-Invoke-HardeningMenu -PreserveManagementPort
 
 # Non-interactive: run a specific option and exit
 Invoke-HardeningMenu -Force -Selection 1        # Harden everything
@@ -602,9 +596,6 @@ Commonly used parameters and their short aliases:
 |---|---|---|
 | `-SkipPasswordChange` | `-sp` | `Invoke-WindowsHardening`; `Invoke-DomainHardening` |
 | `-SkipAdminUserRemoval` | — | `Invoke-DomainHardening` |
-| `-SkipRDP` | `-srdp` | `Invoke-WindowsHardening` (legacy local no-op) |
-| `-SkipWinRM` | `-swrm` | `Invoke-WindowsHardening` (legacy local no-op) |
-| `-DisableWinRM` | `-dwrm` | `Invoke-WindowsHardening` (rejected) |
 | `-SkipFirewall` | — | `Invoke-WindowsHardening` |
 | `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Set-FirewallConfiguration` |
 | `-AdditionalPorts` | `-ap` | `Invoke-WindowsHardening` |
@@ -614,7 +605,6 @@ Commonly used parameters and their short aliases:
 | `-OutboundPorts` | - | `Invoke-LocalHardening`, `Set-FirewallConfiguration` |
 | `-SaltPhrase` | `-s` | `Invoke-WindowsHardening`, `Invoke-HardeningMenu` |
 | `-LogPath` | — | `Invoke-WindowsHardening` (default `C:\Windows\Logs\Hardening`) |
-| `-PreserveManagementPort` | — | `Invoke-WindowsHardening`, `Invoke-HardeningMenu` (legacy; `Set-FirewallConfiguration` uses `-ManagementPorts`) |
 
 ### `Invoke-WindowsHardening` parameters
 
@@ -623,18 +613,13 @@ The tables include user-facing parameters; internal plumbing parameters are omit
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `-SkipPasswordChange` / `-sp` | switch | `$false` | Skip Zulu operations, Administrator password change, and CCDC account creation |
-| `-SkipRDP` / `-srdp` | switch | `$false` | Keep RDP enabled and skip the RDP group reset, without asking |
-| `-DisableRDP` / `-drdp` | switch | `$false` | Disable RDP and reset the RDP group, without asking. With neither RDP switch, the run asks whether RDP is needed after SMB hardening |
-| `-SkipWinRM` / `-swrm` | switch | `$false` | Keep WinRM enabled and allow TCP 5985/5986, without asking |
-| `-DisableWinRM` / `-dwrm` | switch | `$false` | Disable WinRM without adding its standard firewall allow rules, without asking. With neither WinRM switch nor `-PreserveManagementPort`, the run asks before configuring the firewall |
 | `-SkipFirewall` | switch | `$false` | Leave existing firewall configuration/rules unchanged; skips firewall configuration and firewall-rule removals during cleanup. Other hardening and service choices still run; ignores `-FirewallPorts` and `-AdditionalPorts` |
 | `-FirewallPorts` / `-f` | string[] | AD ports on a DC, none otherwise | Ports to allow; supports comma-separated (`"80, 443"`) |
 | `-AdditionalPorts` / `-ap` | string[] | — | Extra ports allowed on top of `-FirewallPorts` or the defaults |
 | `-ManagementPorts` | int[] | none | Local remote-access ports to keep open: `22` SSH, `3389` RDP, `5985,5986` WinRM, e.g. `22,3389,5985,5986` |
-| `-NoPrompt` | switch | `$false` | Don't ask whether WinRM or RDP is needed (both are disabled unless their keep switch is given) or for extra firewall ports |
+| `-NoPrompt` | switch | `$false` | Don't prompt for firewall profiles, remote access or extra ports (no remote-access port stays open unless `-ManagementPorts` names it) |
 | `-SaltPhrase` / `-s` | string | — | Salt phrase for Zulu passwords (else Zulu prompts) |
 | `-LogPath` | string | `C:\Windows\Logs\Hardening` | Log output directory |
-| `-PreserveManagementPort` | switch | `$false` | Keep WinRM reachable (firewall rules for TCP 5985/5986, service not disabled); same as `-SkipWinRM` |
 | `-SplunkIP` | string | — | Splunk server IP (else prompts) |
 | `-SkipSplunk` | switch | `$false` | Skip the Splunk step (no prompt) |
 
@@ -663,7 +648,6 @@ The tables include user-facing parameters; internal plumbing parameters are omit
 | `-Selection` | string | Menu choice when `-Force` (`0`, `A`, `B`, `1`) |
 | `-FirewallPorts` | int[] | Ports passed to `Invoke-WindowsHardening` |
 | `-AdditionalPorts` | int[] | Extra ports passed to `Invoke-WindowsHardening` |
-| `-PreserveManagementPort` | switch | Keep WinRM reachable in `Invoke-WindowsHardening` |
 | `-SplunkIP` | string | Splunk server IP (else prompts) |
 | `-SaltPhrase` | string | Salt phrase for the Zulu options (else prompts) |
 
@@ -747,10 +731,10 @@ the function's log output.
 
 ## Security Notes
 
-- **WinRM / firewall.** The full run asks whether WinRM is needed and aligns the
-  TCP 5985/5986 firewall rules with that choice. `-NoPrompt` disables WinRM unless
-  `-SkipWinRM` or `-PreserveManagementPort` is given. RDP is disabled unless
-  `-SkipRDP` is given. Plan access accordingly before applying hardening remotely.
+- **Remote access / firewall.** The local run never disables RDP, WinRM or sshd. It only
+  chooses which remote-access firewall allows stay (SSH 22, RDP 3389, WinRM 5985/5986): by the
+  interactive profile prompt or `-ManagementPorts`. With `-NoPrompt` none stays open unless
+  `-ManagementPorts` names it. Plan access accordingly before applying hardening remotely.
 
 ## Download base URL
 

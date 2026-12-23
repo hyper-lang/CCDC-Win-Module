@@ -10,17 +10,35 @@
 # Security filtering is NOT used: Authenticated Users keeps Read+Apply (verified after linking) so processing never breaks.
 # Links are not enforced so the DC policy, linked closer to DCs, wins on a DC.
 
-$script:CcdcAuditGpoModuleRoot = $null
-if ($PSScriptRoot) {
-    $script:CcdcAuditGpoModuleRoot = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent  # Public/GPO/Domain -> module root (3 levels)
-} elseif ($script:DataPath) {
-    $script:CcdcAuditGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
+function Find-CcdcAuditGpoBackupRoot {
+    # Finds the DomainAudit backup folder (the one holding manifest.xml) from the package folder, its Backups folder or itself.
+    [CmdletBinding()]
+    param([string]$DraftPath)
+    if (-not $DraftPath) { $DraftPath = Get-CcdcPackagedGpoBackupRoot -Folder DomainAudit }
+    $candidates = @($DraftPath, (Join-Path $DraftPath 'DomainAudit'), (Join-Path $DraftPath 'Backups'), (Join-Path $DraftPath 'Backups/DomainAudit'))
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $c 'manifest.xml') -PathType Leaf) { return $c }
+    }
+    throw "Advanced audit GPO backups (manifest.xml) were not found under '$DraftPath'. Pass the DomainAudit backup folder."
+}
+
+function Get-CcdcAuditGpoSpecPath {
+    # The spec is build-only and not shipped under Data. Every audit backup carries an identical copy next to its startup scripts
+    # (Scripts/Startup/AuditGpoSpec.psd1, hash-listed in AuditGpoBackupIndex.json); the first one found is the runtime spec.
+    [CmdletBinding()]
+    param([string]$DraftPath)
+    $root = Find-CcdcAuditGpoBackupRoot -DraftPath $DraftPath
+    foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop | Sort-Object Name)) {
+        $candidate = Join-Path $dir.FullName 'DomainSysvol/GPO/Machine/Scripts/Startup/AuditGpoSpec.psd1'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    throw "Audit GPO spec copy (Scripts/Startup/AuditGpoSpec.psd1) was not found in the backups under '$root'."
 }
 
 function Get-CcdcAuditGpoSpec {
     [CmdletBinding()]
-    param([string]$SpecPath)
-    if (-not $SpecPath) { $SpecPath = Join-Path (Join-Path $script:CcdcAuditGpoModuleRoot 'Data') 'AuditGpoSpec.psd1' }
+    param([string]$SpecPath, [string]$DraftPath)
+    if (-not $SpecPath) { $SpecPath = Get-CcdcAuditGpoSpecPath -DraftPath $DraftPath }
     if (-not (Test-Path -LiteralPath $SpecPath -PathType Leaf)) { throw "Audit GPO spec not found: $SpecPath" }
     return (Import-PowerShellDataFile -LiteralPath $SpecPath)
 }
@@ -29,15 +47,7 @@ function Resolve-CcdcAuditGpoBackup {
     # Resolves both policy backups through manifest.xml. Returns @{ Root; Policies = @{ Key = @{ Name; BackupId; Folder } } }.
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][hashtable]$Spec, [string]$DraftPath)
-    if (-not $DraftPath) { $DraftPath = Get-CcdcPackagedGpoBackupRoot -Folder DomainAudit }
-    $candidates = @($DraftPath, (Join-Path $DraftPath 'DomainAudit'), (Join-Path $DraftPath 'Backups'), (Join-Path $DraftPath 'Backups/DomainAudit'))
-    $root = $null
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath (Join-Path $c 'manifest.xml') -PathType Leaf) { $root = $c; break }
-    }
-    if (-not $root) {
-        throw "Advanced audit GPO backups (manifest.xml) were not found under '$DraftPath'. Pass the DomainAudit backup folder."
-    }
+    $root = Find-CcdcAuditGpoBackupRoot -DraftPath $DraftPath
     try { [xml]$manifest = Get-Content -LiteralPath (Join-Path $root 'manifest.xml') -Raw -ErrorAction Stop }
     catch { throw "Advanced audit GPO manifest.xml is not valid XML: $($_.Exception.Message)" }
     $instances = @($manifest.SelectNodes("//*[local-name()='BackupInst']"))
@@ -96,13 +106,6 @@ function Assert-CcdcAuditGpoAuthenticatedUsersRead {
     }
 }
 
-function Get-CcdcAuditGpoSysvolPath {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)]$Gpo)
-    $domain = Get-ADDomain -ErrorAction Stop
-    return "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($Gpo.Id)}"
-}
-
 function Find-CcdcGpoByName {
     # Returns the GPO or $null when it does not exist. Any other failure (AD unreachable, access denied) is rethrown so that
     # "absent" is never concluded from an error.
@@ -121,14 +124,15 @@ function Test-CcdcAdvancedAuditGpoSource {
     # supplied deployment parameters (values that would otherwise be written into policy unchecked). Changes nothing.
     [CmdletBinding()]
     param([string]$DraftPath, [hashtable]$DeploymentParameter = @{})
-    $spec = Get-CcdcAuditGpoSpec
+    $specPath = Get-CcdcAuditGpoSpecPath -DraftPath $DraftPath
+    $spec = Get-CcdcAuditGpoSpec -SpecPath $specPath
     $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
     $deploymentScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditDeploymentParameters.ps1'
     . $deploymentScript
     foreach ($key in 'DC', 'Server') {
         $null = Resolve-AuditDeploymentParameters -Spec $spec -Supplied $DeploymentParameter -PolicyKey $key
     }
-    return @{ Spec = $spec; Source = $source; DeploymentScript = $deploymentScript }
+    return @{ Spec = $spec; SpecPath = $specPath; Source = $source; DeploymentScript = $deploymentScript }
 }
 
 function Invoke-CcdcAdvancedAuditGpoLink {
@@ -139,7 +143,7 @@ function Invoke-CcdcAdvancedAuditGpoLink {
     $pre = Test-CcdcAdvancedAuditGpoSource -DraftPath $DraftPath -DeploymentParameter $DeploymentParameter
     $spec = $pre.Spec; $source = $pre.Source
     . $pre.DeploymentScript
-    $specPath = Join-Path $script:CcdcAuditGpoModuleRoot 'Data/AuditGpoSpec.psd1'
+    $specPath = $pre.SpecPath
 
     $domain = Get-ADDomain -ErrorAction Stop
     $targets = @{ DC = [string]$domain.DomainControllersContainer; Server = [string]$domain.DistinguishedName }
@@ -213,31 +217,10 @@ function Link-DomainAdvancedAuditGpos {
     return $holder.Result
 }
 
-function Remove-CcdcLegacyDomainAuditGpo {
-    # Plain deletion of the superseded 'CCDC v1 Domain Audit' GPO (links in the domain go with it). Absent is a no-op. Matched by
-    # exact name only; no other GPO is touched. Supports -WhatIf.
-    [CmdletBinding(SupportsShouldProcess = $true)]
-    param([string]$GpoName = 'CCDC v1 Domain Audit', [object]$State = $null)
-    if (-not $State) { $State = Resolve-HardeningState -State $State }
-    foreach ($m in 'ActiveDirectory', 'GroupPolicy') { if (-not (Get-Module -Name $m)) { Import-Module $m -ErrorAction Stop } }
-    $gpo = Find-CcdcGpoByName -Name $GpoName
-    if (-not $gpo) {
-        return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $null; Action = 'Absent' }
-    }
-    $gpoId = ([string]$gpo.Id).Trim('{', '}')
-    if (-not $PSCmdlet.ShouldProcess("$GpoName ($gpoId)", 'Delete the legacy audit GPO')) {
-        return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $gpoId; Action = 'WhatIf' }
-    }
-    Remove-GPO -Name $GpoName -ErrorAction Stop | Out-Null
-    Write-Status -Level Success "Deleted legacy audit GPO '$GpoName' ($gpoId); the pre-hardening backup holds a copy." -State $State
-    return [pscustomobject]@{ Success = $true; GpoName = $GpoName; GpoId = $gpoId; Action = 'Deleted' }
-}
-
 function Invoke-CcdcDomainAuditDeployment {
-    # Early-audit stage of Invoke-DomainHardening. Order: pre-flight validation (read only) -> import/link the new GPOs -> delete the
-    # legacy 'CCDC v1 Domain Audit' GPO (only after the new ones are linked, so auditing never lapses).
+    # Early-audit stage of Invoke-DomainHardening. Order: pre-flight validation (read only) -> import/link the new GPOs.
     # Callers have already run Backup-DomainGpos. Nothing is rolled back automatically: to undo, unlink or delete the GPO(s).
-    # Returns @{ Status; Applied; Errors; Link; LegacyDelete }. Never throws.
+    # Returns @{ Status; Applied; Errors; Link }. Never throws.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$BackupPath,
@@ -249,7 +232,7 @@ function Invoke-CcdcDomainAuditDeployment {
         [object]$State = $null
     )
     if (-not $State) { $State = Resolve-HardeningState -State $State }
-    $r = [pscustomobject]@{ Status = 'NotRun'; Applied = $false; Errors = @(); Link = $null; LegacyDelete = $null }
+    $r = [pscustomobject]@{ Status = 'NotRun'; Applied = $false; Errors = @(); Link = $null }
     $fail = {
         param([string]$Status, [string]$Message)
         $r.Status = $Status; $r.Errors = @($r.Errors) + $Message
@@ -271,22 +254,17 @@ function Invoke-CcdcDomainAuditDeployment {
     $linkResult = $null
     try { $linkResult = Link-DomainAdvancedAuditGpos @inputs -State $State }
     catch {
-        & $fail 'LinkFailed' "import/link failed: $($_.Exception.Message). Nothing is rolled back automatically; unlink or delete the new GPOs ('CCDC Domain Advanced Auditing - ...') if needed. The legacy audit GPO was not touched."
+        & $fail 'LinkFailed' "import/link failed: $($_.Exception.Message). Nothing is rolled back automatically; unlink or delete the new GPOs ('CCDC Domain Advanced Auditing - ...') if needed."
         return $r
     }
     $r.Link = $linkResult
     $keys = @(@($linkResult.Policies) | ForEach-Object { [string]$_.Key })
-    if (-not $linkResult) { & $fail 'LinkFailed' 'import/link returned no result; the legacy audit GPO was not touched.'; return $r }
+    if (-not $linkResult) { & $fail 'LinkFailed' 'import/link returned no result.'; return $r }
     if ($keys -notcontains 'DC' -or $keys -notcontains 'Server') {
-        & $fail 'LinkFailed' "import/link result is incomplete (policies: $($keys -join ', ')); the legacy audit GPO was not touched."
+        & $fail 'LinkFailed' "import/link result is incomplete (policies: $($keys -join ', '))."
         return $r
     }
     $r.Status = 'Applied'; $r.Applied = $true
 
-    try { $r.LegacyDelete = Remove-CcdcLegacyDomainAuditGpo -State $State }
-    catch {
-        $r.Status = 'AppliedLegacyNotDeleted'
-        & $fail $r.Status "the new audit GPOs are linked, but deleting 'CCDC v1 Domain Audit' failed: $($_.Exception.Message). Delete it by hand."
-    }
     return $r
 }

@@ -92,16 +92,6 @@ function Invoke-WindowsHardening {
         Domain only. Domain firewall port rules to add.
     .PARAMETER FirewallPortRulesToRemove
         Domain only. Domain firewall port rules to remove.
-    .PARAMETER SkipRDP
-        Legacy. Accepted on the local role as a no-op (local hardening never disables RDP). Rejected on a DC. Alias: -srdp.
-    .PARAMETER SkipWinRM
-        Legacy. Accepted on the local role as a no-op (WinRM is never disabled). Rejected on a DC. Alias: -swrm.
-    .PARAMETER PreserveManagementPort
-        Legacy. Accepted on the local role as a no-op (WinRM and SSH allows are always kept). Rejected on a DC.
-    .PARAMETER DisableRDP
-        Removed. Always rejected: hardening no longer disables RDP. Alias: -drdp.
-    .PARAMETER DisableWinRM
-        Removed. Always rejected: hardening no longer disables WinRM. Alias: -dwrm.
     .EXAMPLE
         Invoke-WindowsHardening -SaltPhrase 'a long passphrase' -SkipSplunk -NoPrompt
         # Detects the role and runs without prompts.
@@ -152,14 +142,7 @@ function Invoke-WindowsHardening {
         [hashtable]$RoleServers,
         [switch]$SkipSplunkOutbound,
         [hashtable[]]$FirewallPortRulesToAdd,
-        [string[]]$FirewallPortRulesToRemove,
-
-        # ---- legacy full-run switches (see help) ----
-        [Alias('srdp')][switch]$SkipRDP,
-        [Alias('drdp')][switch]$DisableRDP,
-        [Alias('swrm')][switch]$SkipWinRM,
-        [Alias('dwrm')][switch]$DisableWinRM,
-        [switch]$PreserveManagementPort
+        [string[]]$FirewallPortRulesToRemove
     )
 
     $bound = $PSBoundParameters
@@ -189,25 +172,15 @@ function Invoke-WindowsHardening {
     }
 
     # ---- 2. arguments: reject what the resolved role cannot honor ----
-    foreach ($removed in 'DisableRDP', 'DisableWinRM') {
-        if (& $isSupplied $removed) {
-            throw "-$removed is no longer supported: hardening does not disable RDP or WinRM. Local hardening restricts access only through -AccessRestriction RDP|WinRM|SSH."
-        }
-    }
-    $legacyNoOps = @('SkipRDP', 'SkipWinRM', 'PreserveManagementPort')
     $target = if ($detected -eq 'Domain') { 'Invoke-DomainHardening' } else { 'Invoke-LocalHardening' }
     $targetParams = (Get-Command -Name $target -CommandType Function).Parameters
-    $dispatcherOnly = @('Role', 'DisableRDP', 'DisableWinRM') + $legacyNoOps
+    $dispatcherOnly = @('Role')
     $forward = @{}
     $rejected = @()
     foreach ($name in @($bound.Keys)) {
         if ($name -in $dispatcherOnly -or $name -eq 'State') { continue }
         if (-not (& $isSupplied $name)) { continue }
         if ($targetParams.ContainsKey($name)) { $forward[$name] = $bound[$name] } else { $rejected += "-$name" }
-    }
-    foreach ($name in $legacyNoOps) {
-        if (-not (& $isSupplied $name)) { continue }
-        if ($detected -eq 'Domain') { $rejected += "-$name" }
     }
     if ($rejected.Count -gt 0) {
         throw "Role $detected does not accept: $($rejected -join ', '). Remove them or run on a machine of the other role (-Role is only an assertion, it cannot change what this machine is)."
@@ -218,9 +191,6 @@ function Invoke-WindowsHardening {
     if ($detected -eq 'Domain') {
         Invoke-DomainHardening @forward
     } else {
-        if ($legacyNoOps | Where-Object { & $isSupplied $_ }) {
-            Write-Verbose 'Legacy -SkipRDP/-SkipWinRM/-PreserveManagementPort accepted as no-ops: local hardening never disables RDP or WinRM.'
-        }
         Invoke-LocalHardening @forward
     }
 }

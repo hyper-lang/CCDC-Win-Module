@@ -69,7 +69,7 @@ function Get-FirewallProfileNames {
 function Get-FirewallProfileInfo {
     <#
     .SYNOPSIS
-        Returns one object per profile: Name, Label, Scored, Order, in display order.
+        Returns one object per profile: Name, Label, Order, in display order.
     #>
     [CmdletBinding()]
     param([string[]]$Name)
@@ -80,7 +80,6 @@ function Get-FirewallProfileInfo {
         [pscustomobject]@{
             Name   = $n
             Label  = [string]$profiles[$n].Label
-            Scored = [bool]$profiles[$n].Scored
             Order  = [int]$profiles[$n].Order
         }
     }
@@ -148,7 +147,7 @@ function Get-FirewallRemoteProfileNames {
     <#
     .SYNOPSIS
         Names of the profiles flagged Remote (SSH, RDP, WinRM), in display order. They are ordinary
-        profiles; the flag only drives the close-down of remote access that was not chosen.
+        profiles; the flag only marks which profiles are remote access (the firewall allow that stays or goes).
     #>
     [CmdletBinding()]
     param()
@@ -189,17 +188,4 @@ function Get-FirewallRemoteProfilePort {
     param([string[]]$Profile = @())
     if (@($Profile).Count -eq 0) { return [int[]]@() }
     return [int[]]@(Get-FirewallManagementPorts -Name $Profile | ForEach-Object { $_.Ports } | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
-}
-
-function Get-FirewallPortLabel {
-    <#
-    .SYNOPSIS
-        Returns the catalog label for a port ('443') or range ('50000-50100'), or $null when the
-        catalog has none (the caller then falls back to its own default, e.g. 'Port-<n>').
-    #>
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$Port)
-    $labels = (Get-FirewallProfileCatalog).Labels
-    if ($labels.ContainsKey($Port)) { return [string]$labels[$Port] }
-    return $null
 }

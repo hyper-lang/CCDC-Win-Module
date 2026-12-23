@@ -60,25 +60,25 @@
 
     Profiles = @{
         Web = @{
-            Order = 1; Label = 'Web server (IIS/Apache/XAMPP)'; Scored = $true
+            Order = 1; Label = 'Web server (IIS/Apache/XAMPP)'
             Inbound = @( @{ Name = 'HTTP/HTTPS'; Protocol = 'TCP'; Ports = @('80', '443') } )
         }
         Mail = @{
-            Order = 2; Label = 'Mail server (SMTP/IMAP/POP3)'; Scored = $true
+            Order = 2; Label = 'Mail server (SMTP/IMAP/POP3)'
             Inbound = @(
                 @{ Name = 'Mail and webmail'; Protocol = 'TCP'; Ports = @('25', '80', '443', '143', '993', '110', '995', '587') }
             )
             Outbound = @( @{ Name = 'Outbound mail'; Protocol = 'TCP'; Ports = @('25') } )
         }
         DNS = @{
-            Order = 3; Label = 'DNS server'; Scored = $true
+            Order = 3; Label = 'DNS server'
             Inbound = @(
                 @{ Name = 'DNS'; Protocol = 'TCP'; Ports = @('53') }
                 @{ Name = 'DNS'; Protocol = 'UDP'; Ports = @('53') }
             )
         }
         FTP = @{
-            Order = 4; Label = 'FTP server'; Scored = $true
+            Order = 4; Label = 'FTP server'
             Inbound = @(
                 @{ Name = 'FTP control'; Protocol = 'TCP'; Ports = @('21') }
                 @{ Name = 'FTP passive data'; Protocol = 'TCP'; Ports = @('50000-50100'); Note = 'Matches the IIS passive range the domain FTP role documents (the domain GPO itself is service-scoped to ftpsvc on 1024-65535).' }
@@ -86,52 +86,52 @@
             Outbound = @( @{ Name = 'FTP active data'; Protocol = 'TCP'; Ports = @('20') } )
         }
         SMB = @{
-            Order = 5; Label = 'File sharing (SMB)'; Scored = $true
+            Order = 5; Label = 'File sharing (SMB)'
             Inbound = @( @{ Name = 'SMB'; Protocol = 'TCP'; Ports = @('445') } )
         }
         MSSQL = @{
-            Order = 6; Label = 'Microsoft SQL Server'; Scored = $true
+            Order = 6; Label = 'Microsoft SQL Server'
             Inbound = @(
                 @{ Name = 'MSSQL'; Protocol = 'TCP'; Ports = @('1433') }
                 @{ Name = 'SQL Browser'; Protocol = 'UDP'; Ports = @('1434'); Optional = $true }
             )
         }
         MySQL = @{
-            Order = 7; Label = 'MySQL / MariaDB'; Scored = $true
+            Order = 7; Label = 'MySQL / MariaDB'
             Inbound = @(
                 @{ Name = 'MySQL/MariaDB'; Protocol = 'TCP'; Ports = @('3306') }
                 @{ Name = 'MySQL X protocol'; Protocol = 'TCP'; Ports = @('33060'); Optional = $true }
             )
         }
         PostgreSQL = @{
-            Order = 8; Label = 'PostgreSQL'; Scored = $true
+            Order = 8; Label = 'PostgreSQL'
             Inbound = @( @{ Name = 'PostgreSQL'; Protocol = 'TCP'; Ports = @('5432') } )
         }
         SNMP = @{
-            Order = 9; Label = 'SNMP'; Scored = $false
+            Order = 9; Label = 'SNMP'
             Inbound = @( @{ Name = 'SNMP query'; Protocol = 'UDP'; Ports = @('161') } )
             Outbound = @( @{ Name = 'SNMP traps'; Protocol = 'UDP'; Ports = @('162'); Optional = $true; Note = 'Traps are sent outbound; the domain SNMP role allows 162 too, but only needed when a trap receiver is used.' } )
         }
         Ping = @{
-            Order = 10; Label = 'Ping (ICMP echo reply)'; Scored = $true
+            Order = 10; Label = 'Ping (ICMP echo reply)'
             Inbound = @(
                 @{ Name = 'ICMPv4 echo'; Protocol = 'ICMPv4'; IcmpType = 8 }
                 @{ Name = 'ICMPv6 echo'; Protocol = 'ICMPv6'; IcmpType = 128 }
             )
         }
         # Remote management: ordinary profiles (same list, same selection, same rules). Remote = $true
-        # marks them only for the remote-access handling (the RDP/WinRM close-down
-        # when not chosen). Never pre-selected; choosing none closes all remote access.
+        # marks them only for the remote-access handling (the firewall allow
+        # that stays or goes). Never pre-selected; choosing none closes all remote access.
         SSH = @{
-            Order = 11; Label = 'Remote access: SSH'; Scored = $false; Remote = $true
+            Order = 11; Label = 'Remote access: SSH'; Remote = $true
             Inbound = @( @{ Name = 'SSH'; Protocol = 'TCP'; Ports = @('22') } )
         }
         RDP = @{
-            Order = 12; Label = 'Remote access: Remote Desktop'; Scored = $false; Remote = $true
+            Order = 12; Label = 'Remote access: Remote Desktop'; Remote = $true
             Inbound = @( @{ Name = 'RDP'; Protocol = 'TCP'; Ports = @('3389') } )
         }
         WinRM = @{
-            Order = 13; Label = 'Remote access: WinRM/PowerShell remoting'; Scored = $false; Remote = $true
+            Order = 13; Label = 'Remote access: WinRM/PowerShell remoting'; Remote = $true
             Inbound = @( @{ Name = 'WinRM'; Protocol = 'TCP'; Ports = @('5985', '5986') } )
         }
     }

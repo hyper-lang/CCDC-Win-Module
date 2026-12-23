@@ -52,45 +52,6 @@ function Get-LocalCatalogSection {
     }
 }
 
-function Get-LocalCatalogEntry {
-    [CmdletBinding()]
-    param([string[]]$Id, [string[]]$SectionId, [string]$Channel, [string]$CatalogPath)
-    $sections = @(Get-LocalCatalogSection -Id $SectionId -CatalogPath $CatalogPath)
-    foreach ($s in $sections) {
-        foreach ($e in @($s.Entries)) {
-            if ($Id -and ($Id -notcontains [string]$e.Id)) { continue }
-            if ($Channel -and ($e.Channel -ne $Channel)) { continue }
-            $e | Add-Member -NotePropertyName SectionId -NotePropertyValue $s.Id -Force -PassThru
-        }
-    }
-}
-
-function Get-LocalCatalogBackupKey {
-    [CmdletBinding()]
-    param([string[]]$SectionId, [string]$CatalogPath)
-    foreach ($s in @(Get-LocalCatalogSection -Id $SectionId -CatalogPath $CatalogPath)) {
-        # Registry Values security-template entries also have typed live
-        # registry capture (SCHEMA section 11), so they are enumerated too.
-        $reg = @($s.Entries | Where-Object {
-            $_.Channel -eq 'RegistryPolicy' -or
-            ($_.Channel -eq 'SecurityTemplate' -and $_.TemplateSection -eq 'Registry Values' -and $_.Key -and $_.ValueName)
-        })
-        foreach ($k in @($s.BackupKeys)) {
-            $base = ([string]$k).TrimEnd('\')
-            $names = @()
-            foreach ($e in $reg) {
-                $ek = ([string]$e.Key).TrimEnd('\')
-                if ($ek -ieq $base) { $names += [string]$e.ValueName }
-                elseif ($ek.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                    # Entry under a listed parent key: relative subkey path + value name.
-                    $names += ($ek.Substring($base.Length + 1) + '\' + [string]$e.ValueName)
-                }
-            }
-            [pscustomobject]@{ SectionId = $s.Id; Key = $k; ValueNames = [string[]]@($names | Select-Object -Unique) }
-        }
-    }
-}
-
 # ---- validator ----
 
 function Test-LocalCatalogStringArray {

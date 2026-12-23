@@ -12,7 +12,8 @@ function Invoke-DomainHardening {
         Role policies are linked at the domain root and filtered to the exact selected
         computer accounts. The common MSSQL, web server, WinRM, SSH, RDP, FTP, SMB, and
         mail roles are prompted interactively, followed by an optional additional-GPO
-        picker. Domain Splunk
+        picker. Additional GPOs picked there link immediately, before the common
+        baseline GPOs (AD CS links right after the firewall baseline). Domain Splunk
         outbound applies to Domain Computers and Domain Controllers, scoped to the
         specified Splunk address. The domain firewall policy (default Block in and out, plus
         NTP) applies to every computer; the combined DC baseline adds AD and SYSVOL
@@ -21,7 +22,7 @@ function Invoke-DomainHardening {
         WinRM is left running by this sequence.
 
         Microsoft Defender Attack Surface Reduction (ASR) rules are applied by default:
-        the GPO phase links the ASR GPO right after the Defender Baseline GPO. Use
+        the GPO phase links the ASR GPO right after the Domain Common Baseline GPO (which carries the Defender policy values). Use
         -SkipAsr to leave ASR out.
     .PARAMETER SkipPasswordChange
         Skip the Administrator password change, Zulu rotation, and CCDC account creation.
@@ -46,7 +47,7 @@ function Invoke-DomainHardening {
         Defaults to the hardening log folder.
     .PARAMETER RoleServers
         Hashtable mapping role names to computer names. Prompts cover MSSQL (Database),
-        Web, WinRM, SSH, RDP, FTP, SMB, and Mail. Optional roles can be selected in the
+        Web, WinRM, SSH, RDP, and SMB. FTP, Mail and the other optional roles can be selected in the
         additional-GPO prompt or supplied explicitly. Web browsing is automatically
         linked to all Domain Computers and Domain Controllers.
         Each service role imports a draft GPO containing its static firewall, registry,
@@ -59,8 +60,9 @@ function Invoke-DomainHardening {
         access remain product-specific. XAMPP opens TCP 80/443; MySQLMariaDB opens TCP
         3306 and 33060. These two roles are firewall-only and do not configure services.
         If omitted, the run offers computer selections for each common role, then asks
-        whether to link additional GPO profiles, and asks again after each pass until no
-        profiles remain or the answer is no. Use -NoPrompt to skip role assignments
+        whether to link additional GPO profiles; picked profiles link immediately and it
+        asks again after each pass until no profiles remain or the answer is no, and only
+        then links the common baseline GPOs. Use -NoPrompt to skip role assignments
         when running unattended.
     .PARAMETER NoPrompt
         Skip server role selection prompts. If Splunk is not skipped, pass -SplunkIP.
@@ -176,7 +178,7 @@ function Invoke-DomainHardening {
     } catch {
         Write-Status -Level Warning "GPO preparation failed; skipping GPO linking. Non-GPO hardening will continue. $($_.Exception.Message)" -State $State
     }
-    # Advanced auditing GPOs (all domain computers) replace the legacy 'CCDC v1 Domain Audit' GPO, which is deleted after the new GPOs link.
+    # Advanced auditing GPOs (all domain computers). The old 'CCDC v1 Domain Audit' GPO is gone (task 080); delete one left by an older build by hand.
     $auditReady = $gpoReady
     if ($gpoReady) {
         $auditDraftPath = if ($AuditGpoSourcePath) { $AuditGpoSourcePath } else { Join-Path $backupRoot 'DomainAudit' }
@@ -198,9 +200,7 @@ function Invoke-DomainHardening {
         @{ Role = 'WinRM';    Label = 'WinRM management'; Step = 'Domain 14/19' }
         @{ Role = 'SSH';      Label = 'SSH'; Step = 'Domain 14/19' }
         @{ Role = 'RDP';      Label = 'RDP'; Step = 'Domain 14/19' }
-        @{ Role = 'FTP';      Label = 'FTP (IIS FTP service)'; Step = 'Domain 14/19' }
         @{ Role = 'SMB';      Label = 'SMB file sharing'; Step = 'Domain 14/19' }
-        @{ Role = 'Mail';     Label = 'Mail'; Step = 'Domain 14/19' }
     )
     $selectedCoreRoleServers = @{}
     if ($gpoReady) {
@@ -241,6 +241,8 @@ function Invoke-DomainHardening {
         @{ Role = 'XAMPP'; Label = 'XAMPP web ports'; Step = 'Domain 14/19' }
         @{ Role = 'MySQLMariaDB'; Label = 'MySQL/MariaDB ports'; Step = 'Domain 14/19' }
         @{ Role = 'SQLBrowser'; Label = 'SQL Browser'; Step = 'Domain 14/19' }
+        @{ Role = 'FTP'; Label = 'FTP (IIS FTP service)'; Step = 'Domain 14/19' }
+        @{ Role = 'Mail'; Label = 'Mail'; Step = 'Domain 14/19' }
     )
     $selectedAdditionalRoleServers = @{}
     foreach ($definition in $additionalDefinitions) {
@@ -303,32 +305,74 @@ function Invoke-DomainHardening {
         return $picked
     }
 
+    # Roles picked in the prompt link immediately, before the common baselines, except those listed here: they edit
+    # the 'Domain Allow AD + Core + Default Block' GPO (AD CS adds its enrollment RPC rule to it), which the baseline
+    # step imports and would overwrite. Those link right after the firewall baseline instead (task 082).
+    $deferredAdditionalRoles = @('ADCS')
+    $deferredAdditionalSelection = @{}
+
     # Links one set of additional roles (Role -> computers) with the same per-role handling for every pass.
+    # -Prompted links picks made in the prompt (before the baselines): deferred roles are held back, and the step
+    # label is the baseline-start label because these links now run before Domain 4/19 (-Deferred is the later link of
+    # the held-back roles, labelled Domain 5/19).
     $linkAdditionalRoles = {
-        param([hashtable]$Selection)
+        param([hashtable]$Selection, [switch]$Prompted, [switch]$Deferred)
         foreach ($definition in $additionalDefinitions) {
             $roleKey = $definition.Role
             if (-not $Selection.ContainsKey($roleKey)) { continue }
+            if ($Prompted -and $roleKey -in $deferredAdditionalRoles) {
+                $deferredAdditionalSelection[$roleKey] = $Selection[$roleKey]
+                continue
+            }
             $servers = @($Selection[$roleKey] | Where-Object { $_ })
             if ($servers.Count -eq 0) {
                 Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
                 continue
             }
-            $State.NextStepLabel = $definition.Step
+            $State.NextStepLabel = if ($Prompted) { 'Domain 4/19' } elseif ($Deferred) { 'Domain 5/19' } else { $definition.Step }
             if ($roleKey -eq 'LinuxSSH') {
                 Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
             }
-            Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
+            if ($roleKey -eq 'Mail') {
+                Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
+            } else {
+                Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
+            }
         }
     }
 
+    # Interactive additional GPOs (task 082): after 'Link additional GPOs? (y/n)' = y, the picked roles link right away,
+    # then 'Link more additional GPOs?' repeats (offering only roles not yet linked, never ones supplied through
+    # -RoleServers) until the answer is no or none remain. Only then do the common baselines link. Backups were taken
+    # before any linking and are not repeated. Roles supplied through -RoleServers keep linking after the common roles.
     $additionalPromptAccepted = $false
+    $interactiveAdditionalRoles = @{}
     if ($gpoReady -and -not $NoPrompt -and (Read-YesNo -Message 'Link additional GPOs? (y/n): ') -eq 'y') {
         $additionalPromptAccepted = $true
-        $promptDefinitions = @($additionalDefinitions | Where-Object { -not $RoleServers.ContainsKey($_.Role) })
-        if ($promptDefinitions.Count -gt 0) {
-            $firstPass = @(& $selectAdditionalRoles $promptDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
-            if ($firstPass) { foreach ($roleKey in $firstPass.Keys) { $selectedAdditionalRoleServers[$roleKey] = $firstPass[$roleKey] } }
+        $firstPromptPass = $true
+        while ($true) {
+            $remainingDefinitions = @($additionalDefinitions | Where-Object {
+                -not $RoleServers.ContainsKey($_.Role) -and -not $interactiveAdditionalRoles.ContainsKey($_.Role)
+            })
+            if ($remainingDefinitions.Count -eq 0) { break }
+            if (-not $firstPromptPass -and (Read-YesNo -Message 'Link more additional GPOs? (y/n): ') -ne 'y') { break }
+            $pass = @(& $selectAdditionalRoles $remainingDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
+            if (-not $pass -or $pass.Count -eq 0) { break }
+            try {
+                Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $backupRoot | Out-Null
+            } catch {
+                if ($firstPromptPass) {
+                    Write-Status -Level Warning "Additional draft GPO package unavailable; skipping all GPO linking. $($_.Exception.Message)" -State $State
+                    $gpoReady = $false
+                } else {
+                    Write-Status -Level Warning "Additional draft GPO package unavailable; no more additional GPOs will be linked. $($_.Exception.Message)" -State $State
+                }
+                break
+            }
+            if ($firstPromptPass) { Write-Banner 'Link additional GPOs' -Style Inline -Log -State $State }
+            $firstPromptPass = $false
+            foreach ($roleKey in $pass.Keys) { $interactiveAdditionalRoles[$roleKey] = $pass[$roleKey] }
+            & $linkAdditionalRoles $pass -Prompted
         }
     }
 
@@ -350,6 +394,11 @@ function Invoke-DomainHardening {
 
     $State.NextStepLabel = 'Domain 5/19'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
+
+    # Additional roles that must follow the firewall baseline (AD CS edits that GPO; see $deferredAdditionalRoles).
+    if ($deferredAdditionalSelection.Count -gt 0) {
+        & $linkAdditionalRoles $deferredAdditionalSelection -Deferred
+    }
 
     # The audit GPOs do not set Windows Defender Firewall state (the domain firewall baseline GPO is its only owner), so audit linking
     # no longer depends on the firewall step. The firewall GPOs are still linked first (unchanged order); a failed firewall step is
@@ -379,10 +428,10 @@ function Invoke-DomainHardening {
     Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
 
     $State.NextStepLabel = 'Domain 9/19'
-    Link-DomainGoodGpo -BackupRoot $backupRoot -State $State
+    Link-DomainCommonBaselineGpo -BackupRoot $backupRoot -State $State
     Link-DomainUserRightsGpo -State $State -StepLabel 'Domain 10/19'
 
-    # Best-effort local Defender enable on this DC, attempted only after the Defender Baseline GPO link step above.
+    # Best-effort local Defender enable on this DC, attempted only after the Common Baseline GPO link step above (the Common Baseline carries the Defender values).
     # Enable-Defender defaults to -Mode Audit and stands down when another AV is active; a skip or failure is
     # logged and never stops the run.
     try {
@@ -392,7 +441,7 @@ function Invoke-DomainHardening {
         Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
     }
 
-    # ASR is its own step (Domain 12/19). Advanced auditing (above) replaced the legacy audit GPO step.
+    # ASR is its own step (Domain 12/19). Advanced auditing is set up above.
     if ($SkipAsr) {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
     } else {
@@ -408,7 +457,7 @@ function Invoke-DomainHardening {
 
         if ($servers.Count -gt 0) {
             $State.NextStepLabel = $definition.Step
-            if ($roleKey -in @('Web', 'Mail')) {
+            if ($roleKey -eq 'Web') {
                 Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
             } else {
                 Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
@@ -419,30 +468,6 @@ function Invoke-DomainHardening {
     }
 
     & $linkAdditionalRoles $selectedAdditionalRoleServers
-
-    # After the selected additional GPOs are linked, offer the roles that are still unlinked (and were not
-    # supplied through -RoleServers) until the operator declines or none remain. Backups were taken before
-    # any linking and are not repeated; each pass only selects computers and links the chosen roles.
-    # Roles already selected are never offered again, so no GPO is linked twice.
-    if ($additionalPromptAccepted) {
-        while ($true) {
-            $remainingDefinitions = @($additionalDefinitions | Where-Object {
-                -not $RoleServers.ContainsKey($_.Role) -and -not $selectedAdditionalRoleServers.ContainsKey($_.Role)
-            })
-            if ($remainingDefinitions.Count -eq 0) { break }
-            if ((Read-YesNo -Message 'Link more additional GPOs? (y/n): ') -ne 'y') { break }
-            $nextPass = @(& $selectAdditionalRoles $remainingDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
-            if (-not $nextPass -or $nextPass.Count -eq 0) { break }
-            try {
-                Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $backupRoot | Out-Null
-            } catch {
-                Write-Status -Level Warning "Additional draft GPO package unavailable; no more additional GPOs will be linked. $($_.Exception.Message)" -State $State
-                break
-            }
-            foreach ($roleKey in $nextPass.Keys) { $selectedAdditionalRoleServers[$roleKey] = $nextPass[$roleKey] }
-            & $linkAdditionalRoles $nextPass
-        }
-    }
 
     $State.NextStepLabel = 'Domain 15/19'
     foreach ($portRule in $FirewallPortRulesToAdd) {

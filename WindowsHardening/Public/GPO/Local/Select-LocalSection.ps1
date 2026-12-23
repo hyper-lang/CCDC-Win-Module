@@ -10,7 +10,7 @@
 #   2. Selection : -OptIn <Name> selects Gate 'OptIn:<Name>' sections;
 #                  -AccessRestriction RDP|WinRM|SSH selects that channel gate.
 #   3. Default   : Gate 'None' sections apply when DefaultEnabled is $true.
-# Access gates (RDP/WinRM/SSH) are never on by default; -NoPrompt does not
+# Access gates (RDP/WinRM/SSH; the shipped catalog has no gated access section since task 076) are never on by default; -NoPrompt does not
 # turn them on. Fixture (machinery stub) sections need -AllowFixtureSections.
 # The AuditPolicy channel is held: a section that would be selected with
 # AuditPolicy in its effective channels is rejected (throw) unless the
