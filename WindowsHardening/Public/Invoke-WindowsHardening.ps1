@@ -74,14 +74,8 @@ function Invoke-WindowsHardening {
         Local only. Machine Registry.pol path override (tests and lab).
     .PARAMETER AllowFixtureSections
         Local only. Include Machinery*Stub fixture sections. Never on a real machine.
-    .PARAMETER GpoZipPath
-        Domain only. Deprecated legacy archive parameter.
     .PARAMETER GpoCachePath
         Domain only. Folder for downloaded packages.
-    .PARAMETER GpoDraftPath
-        Domain only. Local gpo-v1 package folder or ZIP.
-    .PARAMETER GpoDraftUri
-        Domain only. URI of a gpo-v1 draft ZIP.
     .PARAMETER GpoBackupPath
         Domain only. Parent folder for the pre-run GPO backup.
     .PARAMETER RoleServers
@@ -134,10 +128,7 @@ function Invoke-WindowsHardening {
         [switch]$AllowFixtureSections,
 
         # ---- domain only ----
-        [string]$GpoZipPath,
         [string]$GpoCachePath,
-        [string]$GpoDraftPath,
-        [string]$GpoDraftUri,
         [string]$GpoBackupPath,
         [hashtable]$RoleServers,
         [switch]$SkipSplunkOutbound,

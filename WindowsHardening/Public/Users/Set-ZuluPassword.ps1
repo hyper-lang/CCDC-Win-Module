@@ -1,4 +1,16 @@
 ﻿function Set-ZuluPassword {
+    <#
+    .SYNOPSIS
+        Sets deterministic passwords from a salt phrase for all auto-detected users, one user, or a users file.
+    .PARAMETER UsersFile
+        Newline-separated users to change (alias -U).
+    .PARAMETER GenerateOnly
+        Print the passwords without changing them (alias -g).
+    .PARAMETER SaltPhrase
+        Salt phrase, non-interactive (aliases -s, -Seed).
+    .EXAMPLE
+        Set-ZuluPassword -GenerateOnly -SaltPhrase 'example'
+    #>
     [CmdletBinding()]
     param(
         [Alias("h")][switch]$Help,
@@ -21,21 +33,7 @@
     )
     begin { if (-not $State) { $State = Resolve-HardeningState -State $State } }
     process {
-        if ($Help) {
-            Write-Host "Usage: Set-ZuluPassword [options]" -ForegroundColor Green
-            Write-Host "Default behavior asks for a seed phrase and changes passwords for all auto-detected users minus excluded users." -ForegroundColor Green
-            Write-Host "`nOptions:" -ForegroundColor Yellow
-            @(
-                "  -Help, -h          Show this help message",
-                "  -User              Change password for a single user",
-                "  -UsersFile, -U     Change passwords for newline-separated users in a file (-u also means this)",
-                "  -GenerateOnly, -g  Generate/print passwords only, do not change them",
-                "  -SaltPhrase, -s    Salt phrase (non-interactive; skips prompt). Alias: -Seed",
-                "  -url <url>         The url to the wordlist (used only if Data\wordlist.txt is missing)",
-                "  -OutputDirectory   Where zulu.log / users_zulu.csv go (default: log directory)"
-            ) | ForEach-Object { Write-Host $_ -ForegroundColor Cyan }
-            return
-        }
+        if ($Help) { Get-Help $MyInvocation.MyCommand.Name -Detailed | Out-Host; return }
 
         # Changing passwords runs as the "Zulu Passwords" operation: counted in the run
         # summary, logged (Invoke-HardeningOperation runs Initialize-System first), and a

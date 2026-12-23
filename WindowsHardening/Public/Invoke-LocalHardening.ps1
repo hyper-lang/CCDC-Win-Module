@@ -11,7 +11,6 @@
 #   4. New-LocalHardeningBackup, deliberately OUTSIDE Invoke-HardeningOperation (which swallows errors):
 #      a capture failure throws and no hardening step runs.
 #   5. Shared steps (passwords, admin cleanup, VSS, CCDC users, Splunk) are called, never copied.
-#      Set-FirewallConfiguration gets the one-shot firewall export as -BackupPath.
 #      It writes the firewall to the LOCAL GPO store like the domain GPO.
 #      Import-LocalPolicy gets the capture token. There is no readback step in production.
 #      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/9); it only
@@ -225,7 +224,7 @@ function Invoke-LocalHardening {
     # firewall-profile list (Read-FirewallProfileChoice). The choice is expressed with the existing
     # -ManagementPorts parameter for the firewall allows. A channel not chosen only loses its
     # firewall allow; RDP, WinRM and sshd themselves are never touched. The chosen profiles are
-    # handed to Set-FirewallConfiguration, which then asks the additional-ports question straight after.
+    # handed to Set-FirewallConfiguration; the additional-ports question follows at the firewall step.
     $promptProfiles = $null
     $promptIncludeOptional = $false
     if ($promptEligible -and -not $promptWillFire) {
@@ -253,35 +252,40 @@ function Invoke-LocalHardening {
         }
     }
 
-    # ---- firewall: the chosen remote-access ports (22, 3389, 5985/5986) kept, reusing the one-shot export ----
+    # ---- firewall: the chosen remote-access ports (22, 3389, 5985/5986) kept ----
     if ($firewallSkipped) {
         Write-Status -Level Skip 'Firewall configuration skipped (-SkipFirewall or -SkipChannel Firewall)' -State $State
     } else {
+        # The additional-ports question lives here, with the profile question: Set-FirewallConfiguration never prompts.
+        if (-not $NoPrompt) {
+            try {
+                $typedPorts = Read-Choice -Title 'Additional Ports' -Prompt 'Any additional ports to open' -Options @() -State $State `
+                    -Multiple -AllowCustom -AllowEmpty -Hint 'enter port numbers separated by commas' `
+                    -ValidateCustom { param($value) (ConvertTo-PortList -Ports $value)[0] }
+                $extraPorts = @(@($extraPorts) + @($typedPorts | Where-Object { $null -ne $_ }))
+            } catch {
+                Write-Status -Level Warning 'Cannot ask for extra ports in this session; using the ports given by parameter only (pass -NoPrompt to skip the question)' -State $State
+            }
+        }
         # -ManagementPorts is passed only when the operator set it (explicitly, or through the
         # prompt): otherwise Set-FirewallConfiguration keeps its own default (none: nothing remote stays open).
         $firewallArgs = @{
-            NonInteractive  = $true
-            Prompt          = (-not $NoPrompt)
-            FirewallPorts   = $ports
-            AdditionalPorts = $extraPorts
-            BackupPath      = (Join-Path $capture.Path 'firewall.wfw')
             State           = $State
             StepLabel       = 'Local 4/9'
         }
         if ($PSBoundParameters.ContainsKey('ManagementPorts') -or $promptSetManagementPorts) { $firewallArgs.ManagementPorts = $ManagementPorts }
         if ($OutboundPorts) { $firewallArgs.OutboundPorts = $OutboundPorts }
         if ($PSBoundParameters.ContainsKey('FirewallProfiles')) { $firewallArgs.FirewallProfiles = $profileNames }
-        # The profile answer given at the combined prompt is handed on, so Set-FirewallConfiguration does not ask
-        # it again and goes straight to the additional-ports question.
+        # The profile answer given at the combined prompt is handed on.
         if ($null -ne $promptProfiles) { $firewallArgs.FirewallProfiles = @($promptProfiles) }
         if ($IncludeOptionalPorts -or $promptIncludeOptional) { $firewallArgs.IncludeOptionalPorts = $true }
         if (-not $SkipSplunk -and $SplunkIP) { $firewallArgs.SplunkAddress = ($SplunkIP -replace ':\d+$', '') }
-        $script:FirewallStepOutcome = $null
+        $firewallArgs.AdditionalPorts = @(@($ports) + @($extraPorts))
         Set-FirewallConfiguration @firewallArgs
-        # A firewall step that genuinely failed (write error, domain GPO forbidding local rules) was rolled back;
-        # do not carry on to the bulk import. There is no remote-access lockout proof.
-        if ((Get-FirewallStepOutcome) -eq 'Failed') {
-            Write-Status -Level Error 'Firewall step failed (rolled back): stopping before the bulk policy import. Nothing after the firewall step was run.' -State $State
+        # Invoke-HardeningOperation swallows the step's exception and records a Failed result: stop on it, so a failed
+        # firewall step (write error, domain GPO forbidding local rules) never carries on to the bulk import.
+        if (@($State.Results | Where-Object { $_.Operation -eq 'Configure Firewall' -and $_.Status -eq 'Failed' }).Count -gt 0) {
+            Write-Status -Level Error 'Firewall step failed: stopping before the bulk policy import. Nothing after the firewall step was run.' -State $State
             Flush-HardeningLog -State $State
             throw 'Local hardening stopped: the firewall step failed. The bulk policy import was not run.'
         }

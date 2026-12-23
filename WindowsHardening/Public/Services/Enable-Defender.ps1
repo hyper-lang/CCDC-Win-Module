@@ -33,35 +33,23 @@ function Enable-Defender {
         $causes = @{}
 
         # ---- Active-antivirus gate: runs before anything is read or changed ----
-        # SecurityCenter2 productState (bits 0xF000: 0x1000 = On, 0x2000 = Snoozed, 0 = Off/Expired) says which registered
-        # product is the active AV; Get-MpComputerStatus says whether Defender itself is active (service + antivirus on,
-        # not passive). SecurityCenter2 does not exist on Windows Server, so a failed query means "unknown", not "none".
-        $products = @(); $sc2Available = $true
+        # SecurityCenter2 productState 0x1000 = On. It does not exist on Server, so a failed query means "unknown", not "none".
+        $sc2 = $true; $thirdParty = @(); $thirdPartyActive = @()
         try {
-            $products = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | Where-Object { $_.displayName } | ForEach-Object {
-                [pscustomobject]@{ Name = [string]$_.displayName; On = (([int]$_.productState -band 0xF000) -eq 0x1000); IsDefender = ([string]$_.displayName -match 'Microsoft Defender|Windows Defender') }
-            })
-        } catch { $sc2Available = $false; Write-Status -Level Warning "SecurityCenter2 antivirus query unavailable ($($_.Exception.Message)); relying on Get-MpComputerStatus." }
+            $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | Where-Object { $_.displayName })
+            $others = @($av | Where-Object { $_.displayName -notmatch 'Microsoft Defender|Windows Defender' })
+            $thirdParty = @($others | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique)
+            $thirdPartyActive = @($others | Where-Object { ([int]$_.productState -band 0xF000) -eq 0x1000 } | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique)
+        } catch { $sc2 = $false; $av = @(); Write-Status -Level Warning "SecurityCenter2 antivirus query unavailable ($($_.Exception.Message)); relying on Get-MpComputerStatus." }
         $mp = $null
         if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) { try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { Write-Status -Level Warning "Get-MpComputerStatus failed during the antivirus gate: $($_.Exception.Message)" } }
         $defenderActive = [bool]($mp -and $mp.AMServiceEnabled -and $mp.AntivirusEnabled -and ($mp.PSObject.Properties.Match('AMRunningMode').Count -eq 0 -or [string]$mp.AMRunningMode -notmatch 'Passive|EDR Block'))
-        $thirdPartyAll = @($products | Where-Object { -not $_.IsDefender })
-        $thirdPartyActive = @($thirdPartyAll | Where-Object { $_.On } | ForEach-Object { $_.Name } | Sort-Object -Unique)
-        $thirdParty = @($thirdPartyAll | ForEach-Object { $_.Name } | Sort-Object -Unique)
-        $mpSummary = if ($mp) { "AMServiceEnabled=$($mp.AMServiceEnabled), AntivirusEnabled=$($mp.AntivirusEnabled), RealTimeProtectionEnabled=$($mp.RealTimeProtectionEnabled)" } else { 'Get-MpComputerStatus unavailable' }
-        Write-Status "Antivirus gate: registered [$(@($products | ForEach-Object { "$($_.Name)$(if ($_.On) { ' (on)' })" }) -join ', ')]; Defender: $mpSummary"
-        if ($thirdPartyActive.Count -and -not $defenderActive) {
-            # Defender is passive behind another active AV: stand down, force nothing, verify nothing.
-            throw [System.OperationCanceledException]::new("Skipped: $($thirdPartyActive -join ', ') is the active antivirus and Microsoft Defender is passive; no Defender settings were changed.")
+        Write-Status "Antivirus gate: registered [$(@($av | ForEach-Object { [string]$_.displayName }) -join ', ')]; Defender active: $defenderActive"
+        if ($thirdPartyActive.Count -and -not $defenderActive) { throw [System.OperationCanceledException]::new("Skipped: $($thirdPartyActive -join ', ') is the active antivirus and Microsoft Defender is passive; no Defender settings were changed.") }
+        if (-not $defenderActive -and -not $thirdPartyActive.Count -and (($sc2 -and -not $av.Count) -or (-not $sc2 -and -not (Get-Service -Name WinDefend -ErrorAction SilentlyContinue)))) {
+            throw 'No antivirus is registered or active (SecurityCenter2 lists no product and Microsoft Defender is not active); nothing was changed. Install or enable an antivirus.'
         }
-        if (-not $defenderActive -and -not $thirdPartyActive.Count) {
-            $hasService = [bool](Get-Service -Name WinDefend -ErrorAction SilentlyContinue)
-            if (($sc2Available -and -not $products.Count) -or (-not $sc2Available -and -not $hasService)) {
-                throw 'No antivirus is registered or active (SecurityCenter2 lists no product and Microsoft Defender is not active); nothing was changed. Install or enable an antivirus.'
-            }
-        }
-        if ($thirdPartyActive.Count) { Write-Status -Level Warning "Third-party antivirus also reports on: $($thirdPartyActive -join ', '); Microsoft Defender is active, so it is configured." }
-        elseif ($thirdParty.Count) { Write-Status -Level Warning "Third-party antivirus registered but not active: $($thirdParty -join ', '). Microsoft Defender is configured." }
+        if ($thirdParty.Count) { Write-Status -Level Warning "Third-party antivirus registered ($($thirdParty -join ', ')); Microsoft Defender is configured." }
 
         foreach ($cmd in 'Set-MpPreference','Get-MpPreference','Get-MpComputerStatus') {
             if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Required Defender cmdlet '$cmd' is unavailable." }

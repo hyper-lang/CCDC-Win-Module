@@ -1,6 +1,6 @@
 # Whole-state local hardening backup, taken once before anything changes. Internal helpers only.
 # The folder holds a copy of the machine Registry.pol, the security template (secedit export), the netsh firewall
-# export, the local-policy firewall snapshot, and LocalState.json (the section list plus the live value of every
+# export, and LocalState.json (the section list plus the live value of every
 # registry target of the selected sections). Restore-LocalHardeningSection reads every section from this one copy.
 # New-LocalHardeningBackup must be called OUTSIDE Invoke-HardeningOperation (which swallows exceptions).
 
@@ -35,13 +35,11 @@ function New-LocalHardeningBackup {
         [string]$PolicyRoot,
         [scriptblock]$RegistryReader,
         [scriptblock]$NativeRunner,
-        [scriptblock]$FirewallPolicyReader,
         [string]$Timestamp
     )
     if ($null -eq $Selection.Selected) { throw 'New-LocalHardeningBackup: -Selection must be a Select-LocalSection result.' }
     if (-not $RegistryReader) { $RegistryReader = { param($key, $name) Get-LocalBackupRegistryValue -Key $key -ValueName $name } }
     if (-not $NativeRunner) { $NativeRunner = { param($file, $arguments) Invoke-LocalBackupNative -FilePath $file -ArgumentList $arguments } }
-    if (-not $FirewallPolicyReader) { $FirewallPolicyReader = { Get-FirewallPolicySnapshot } }
     $stamp = if ($Timestamp) { $Timestamp } else { [datetime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') }
     $folder = Join-Path $BackupRoot "LocalHardening_$stamp"
     $suffix = 0
@@ -60,13 +58,10 @@ function New-LocalHardeningBackup {
             & $NativeRunner 'secedit.exe' @('/export', '/cfg', $inf, '/areas', 'SECURITYPOLICY', 'USER_RIGHTS')
             if (-not (Test-Path -LiteralPath $inf -PathType Leaf) -or (Get-Item -LiteralPath $inf).Length -eq 0) { throw 'Security template export returned success but produced no file.' }
         }
-        # Firewall: the whole-policy export (also the file Set-FirewallConfiguration checks) and the local-policy snapshot.
+        # Firewall: the whole-policy export.
         $wfw = Join-Path $folder 'firewall.wfw'
         & $NativeRunner 'netsh.exe' @('advfirewall', 'export', $wfw)
         if (-not (Test-Path -LiteralPath $wfw -PathType Leaf) -or (Get-Item -LiteralPath $wfw).Length -eq 0) { throw 'Firewall export returned success but produced no file.' }
-        $fwPolicy = & $FirewallPolicyReader
-        if ($null -eq $fwPolicy) { throw 'Local policy firewall state could not be captured.' }
-        ConvertTo-Json -InputObject $fwPolicy -Depth 6 | Set-Content -LiteralPath (Join-Path $folder 'firewall-policy.json') -Encoding UTF8
         # Live values (what the machine actually has, independent of Registry.pol) for every target of the selected sections.
         $targets = @(foreach ($row in $selected) {
             foreach ($e in @($row.Entries)) {

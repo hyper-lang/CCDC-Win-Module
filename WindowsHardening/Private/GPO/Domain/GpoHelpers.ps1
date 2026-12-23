@@ -7,76 +7,18 @@ if ($PSScriptRoot) {
     $script:CcdcGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
 }
 
-$script:CcdcGpoDraftUri = ''
 $script:CcdcGpoRunState = $null
 $script:CcdcCoreGpoArchiveUri = "$script:CcdcBaseUrl/GPO-Core.zip"
 $script:CcdcAdditionalGpoArchiveUri = "$script:CcdcBaseUrl/GPO-Additional.zip"
 
-$script:CcdcGpoDraftAliases = @{
-    'DC Allow AD' = 'CCDC v1 Domain Controller Baseline'
-    'Domain Allow AD + Core + Default Block' = 'CCDC v1 Domain Firewall Baseline'
-    'Domain GPO Update Interval' = 'CCDC v1 GPO Update Interval'
-    'Domain Good-GPO' = 'CCDC v1 Domain Common Baseline'
-    'Domain Splomk' = 'CCDC v1 Splunk Outbound'
-    'Web Servers Firewall Policy' = 'CCDC v1 Web Firewall Role'
-    'Mail Servers Firewall Policy' = 'CCDC v1 Mail Firewall Role'
-}
-$script:CcdcCoreDraftGpos = @(
-    'CCDC v1 Domain Common Baseline'
-    'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline'
-    'CCDC v1 GPO Update Interval'
-    'CCDC v1 MSSQL Role', 'CCDC v1 RDP Access', 'CCDC v1 SMB Access'
-    'CCDC v1 Splunk Outbound', 'CCDC v1 SSH Access', 'CCDC v1 Web Browsing Outbound'
-    'CCDC v1 Web Firewall Role', 'CCDC v1 WinRM Access'
-)
+# Backups that ship in GPO-Additional.zip; every other backup is in GPO-Core.zip.
 $script:CcdcAdditionalDraftGpos = @(
     'CCDC v1 ADCS Access', 'CCDC v1 Custom Firewall Port Exception', 'CCDC v1 FTP Access'
     'CCDC v1 Linux SSH Logon', 'CCDC v1 Mail Firewall Role', 'CCDC v1 MySQL-MariaDB Ports', 'CCDC v1 Ping Access'
     'CCDC v1 SNMP Access', 'CCDC v1 SQL Browser Access', 'CCDC v1 XAMPP Ports'
 )
-$script:CcdcRequiredDraftGpos = @($script:CcdcCoreDraftGpos + $script:CcdcAdditionalDraftGpos)
-$script:CcdcGpoAdditionalDraftArchivePath = $null
 $script:CcdcGpoAdditionalDraftBackupRoot = $null
 $script:CcdcGpoArchiveExtractRoot = $null
-$script:CcdcGpoUsesSplitDraft = $false
-$script:CcdcGpoAdditionalDraftLoaded = $false
-
-function Get-CcdcDraftBackupNames {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$BackupRoot)
-
-    $backupFolders = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction Stop | Where-Object Name -like '{*}')
-    if ($backupFolders.Count -eq 0) { throw "Draft package contains no GPO backups under '$BackupRoot'." }
-    $foundNames = @{}
-    foreach ($folder in $backupFolders) {
-        $metadataPath = Join-Path $folder.FullName 'Backup.xml'
-        if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) { throw "Draft backup '$($folder.Name)' is missing Backup.xml." }
-        try { [xml]$metadata = Get-Content -LiteralPath $metadataPath -Raw -ErrorAction Stop }
-        catch { throw "Draft backup '$($folder.Name)' has invalid Backup.xml: $($_.Exception.Message)" }
-        $metadataId = $metadata.SelectSingleNode("//*[local-name()='ID']")
-        $metadataName = $metadata.SelectSingleNode("//*[local-name()='DisplayName']")
-        if (-not $metadataId -or -not $metadataName -or -not $metadataId.InnerText -or -not $metadataName.InnerText) {
-            throw "Draft backup '$($folder.Name)' is missing its GPO ID or display name."
-        }
-        $foundNames[[string]$metadataName.InnerText] = $true
-    }
-    return $foundNames
-}
-
-function Assert-CcdcDraftBackups {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][string]$BackupRoot,
-        [Parameter(Mandatory=$true)][string[]]$RequiredNames,
-        [Parameter(Mandatory=$true)][string]$PackageLabel
-    )
-
-    $foundNames = Get-CcdcDraftBackupNames -BackupRoot $BackupRoot
-    $missingNames = @($RequiredNames | Where-Object { -not $foundNames.ContainsKey($_) })
-    if ($missingNames.Count -gt 0) {
-        throw "$PackageLabel is incomplete; missing required backups: $($missingNames -join ', ')"
-    }
-}
 
 function Get-CcdcGpoArchive {
     [CmdletBinding()]
@@ -89,120 +31,45 @@ function Get-CcdcGpoArchive {
     # Internet first; falls back to a local BYU-CCDC repo copy (see Resolve-CcdcArtifact).
     $name = [IO.Path]::GetFileName(([uri]$Uri).AbsolutePath)
     if (-not $name) { $name = Split-Path -Path $Path -Leaf }
-    $resolveArgs = @{ Name = $name; Uri = $Uri; DestinationPath = $Path; PackageLabel = $PackageLabel; EnableHttpCache = $true }
+    $resolveArgs = @{ Name = $name; Uri = $Uri; DestinationPath = $Path; PackageLabel = $PackageLabel }
     if ($script:CcdcGpoRunState) { $resolveArgs.State = $script:CcdcGpoRunState }   # set by Invoke-DomainHardening so warnings reach the run log
     $artifact = Resolve-CcdcArtifact @resolveArgs
     return $artifact.Path
 }
 
-function Get-CcdcDraftArchiveBackupRoot {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$ExtractRoot)
-
-    $backupRoot = Join-Path $ExtractRoot 'Backups'
-    if (Test-Path -LiteralPath $backupRoot -PathType Container) { return $backupRoot }
-    if (@(Get-ChildItem -LiteralPath $ExtractRoot -Directory -ErrorAction Stop | Where-Object Name -like '{*}').Count -gt 0) {
-        return $ExtractRoot
-    }
-    $nested = Get-ChildItem -LiteralPath $ExtractRoot -Directory -ErrorAction Stop | Select-Object -First 1
-    if ($nested) {
-        $nestedBackups = Join-Path $nested.FullName 'Backups'
-        if (Test-Path -LiteralPath $nestedBackups -PathType Container) { return $nestedBackups }
-        if (@(Get-ChildItem -LiteralPath $nested.FullName -Directory -ErrorAction Stop | Where-Object Name -like '{*}').Count -gt 0) {
-            return $nested.FullName
-        }
-    }
-    throw "Draft package contains no GPO backups under '$ExtractRoot'."
-}
-
-# Extract a draft GPO archive only when its bytes changed since the last extraction.
-# The SHA-256 of the zip that produced the current extract is recorded in a sidecar
-# next to the extract root ("<ExtractRoot>.sha256"); when the zip's hash matches the
-# recorded one, the existing extract is reused and the (slow) extraction is skipped.
-# A missing or mismatched sidecar, or a missing extract root, falls back to a fresh
-# extraction, so a cache problem can never leave a stale or absent extract in place.
-function Expand-CcdcGpoArchiveIfChanged {
+# Extracts a GPO archive into a clean folder and returns its Backups folder (the one layout the build produces).
+function Expand-CcdcGpoArchive {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$ArchivePath,
         [Parameter(Mandatory=$true)][string]$ExtractRoot,
-        [Parameter(Mandatory=$true)][string]$PackageLabel,
-        [Parameter(Mandatory=$true)][string]$ErrorLabel
+        [Parameter(Mandatory=$true)][string]$PackageLabel
     )
 
-    $hash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256 -ErrorAction Stop).Hash
-    $sidecar = "$ExtractRoot.sha256"
-    $recorded = $null
-    if (Test-Path -LiteralPath $sidecar -PathType Leaf) {
-        $recorded = (Get-Content -LiteralPath $sidecar -Raw -ErrorAction SilentlyContinue)
-        if ($recorded) { $recorded = $recorded.Trim() }
-    }
-    if ($recorded -and ($recorded -eq $hash) -and (Test-Path -LiteralPath $ExtractRoot -PathType Container)) {
-        Write-Status -Level Info "GPO archive extract skipped (cached): $PackageLabel SHA-256 $hash matches the recorded extract; reusing '$ExtractRoot'."
-        return
-    }
-    if (Test-Path -LiteralPath $ExtractRoot) {
-        Remove-Item -LiteralPath $ExtractRoot -Recurse -Force -ErrorAction Stop
-    }
+    if (Test-Path -LiteralPath $ExtractRoot) { Remove-Item -LiteralPath $ExtractRoot -Recurse -Force -ErrorAction Stop }
     try { Expand-Zip -Path $ArchivePath -Destination $ExtractRoot }
-    catch { throw "$ErrorLabel is not a readable ZIP: $($_.Exception.Message)" }
-    Set-Content -LiteralPath $sidecar -Value $hash -NoNewline -ErrorAction Stop
-    Write-Status -Level Info "GPO archive extracted: $PackageLabel SHA-256 $hash to '$ExtractRoot'."
+    catch { throw "$PackageLabel is not a readable ZIP: $($_.Exception.Message)" }
+    $backupRoot = Join-Path $ExtractRoot 'Backups'
+    if (-not (Test-Path -LiteralPath $backupRoot -PathType Container)) { throw "$PackageLabel contains no Backups folder." }
+    Write-Status -Level Info "GPO archive extracted: $PackageLabel to '$ExtractRoot'."
+    return $backupRoot
 }
 
 function Initialize-CcdcGpoDraftEnvironment {
     [CmdletBinding()]
-    param(
-        [string]$DraftUri,
-        [string]$DraftPath,
-        [string]$CachePath
-    )
+    param([string]$CachePath)
 
-    foreach ($moduleName in @('ActiveDirectory', 'GroupPolicy', 'NetSecurity')) {
+    foreach ($moduleName in @('ActiveDirectory', 'GroupPolicy')) {
         if (-not (Get-Module -Name $moduleName)) { Import-Module $moduleName -ErrorAction Stop }
     }
     if (-not $CachePath) { $CachePath = Join-Path ([System.IO.Path]::GetTempPath()) 'CCDC-GPO-v1' }
     New-Item -Path $CachePath -ItemType Directory -Force -ErrorAction Stop | Out-Null
 
-    $script:CcdcGpoAdditionalDraftArchivePath = $null
     $script:CcdcGpoAdditionalDraftBackupRoot = $null
     $script:CcdcGpoArchiveExtractRoot = $CachePath
-    $script:CcdcGpoUsesSplitDraft = $false
-    $script:CcdcGpoAdditionalDraftLoaded = $false
-
-    $sourcePath = $DraftPath
-    $requiredNames = $script:CcdcRequiredDraftGpos
-    if (-not $sourcePath -and -not $DraftUri) {
-        $script:CcdcGpoUsesSplitDraft = $true
-        $requiredNames = $script:CcdcCoreDraftGpos
-    }
-    if ($sourcePath -and (Test-Path -LiteralPath $sourcePath -PathType Container)) {
-        $backupRoot = Join-Path $sourcePath 'Backups'
-        if (-not (Test-Path -LiteralPath $backupRoot -PathType Container)) { $backupRoot = $sourcePath }
-    } else {
-        if ($sourcePath -and (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
-            $archivePath = (Resolve-Path -LiteralPath $sourcePath -ErrorAction Stop).Path
-        } else {
-            if (-not $DraftUri) { $DraftUri = $script:CcdcGpoDraftUri }
-            if ($DraftUri) {
-                $archivePath = Join-Path $CachePath 'gpo-v1.zip'
-                Get-CcdcGpoArchive -Uri $DraftUri -Path $archivePath -PackageLabel 'draft GPO package' | Out-Null
-                $script:CcdcGpoUsesSplitDraft = $false
-                $requiredNames = $script:CcdcRequiredDraftGpos
-            } else {
-                $archivePath = Join-Path $CachePath 'GPO-Core.zip'
-                Get-CcdcGpoArchive -Uri $script:CcdcCoreGpoArchiveUri -Path $archivePath -PackageLabel 'core GPO package' | Out-Null
-                $script:CcdcGpoAdditionalDraftArchivePath = Join-Path $CachePath 'GPO-Additional.zip'
-            }
-        }
-        $extractFolderName = if ($script:CcdcGpoUsesSplitDraft) { 'CoreDraft' } else { 'FullDraft' }
-        $extractRoot = Join-Path $CachePath $extractFolderName
-        Expand-CcdcGpoArchiveIfChanged -ArchivePath $archivePath -ExtractRoot $extractRoot -PackageLabel $(if ($script:CcdcGpoUsesSplitDraft) { 'Core draft GPO package' } else { 'Draft package' }) -ErrorLabel 'Draft GPO package'
-        $backupRoot = Get-CcdcDraftArchiveBackupRoot -ExtractRoot $extractRoot
-    }
-
-    Assert-CcdcDraftBackups -BackupRoot $backupRoot -RequiredNames $requiredNames -PackageLabel $(if ($script:CcdcGpoUsesSplitDraft) { 'Core draft GPO package' } else { 'Draft package' })
-    return $backupRoot
+    $archivePath = Join-Path $CachePath 'GPO-Core.zip'
+    Get-CcdcGpoArchive -Uri $script:CcdcCoreGpoArchiveUri -Path $archivePath -PackageLabel 'core GPO package' | Out-Null
+    return Expand-CcdcGpoArchive -ArchivePath $archivePath -ExtractRoot (Join-Path $CachePath 'CoreDraft') -PackageLabel 'Core draft GPO package'
 }
 
 function Get-CcdcPackagedGpoBackupRoot {
@@ -215,33 +82,23 @@ function Get-CcdcPackagedGpoBackupRoot {
     if (-not $BackupRoot) { $BackupRoot = Initialize-CcdcGpoDraftEnvironment }
     $path = Join-Path $BackupRoot $Folder
     if (-not (Test-Path -LiteralPath $path -PathType Container)) {
-        throw "The GPO package at '$BackupRoot' is missing '$Folder'. Use an updated Core or full draft package."
+        throw "The GPO package at '$BackupRoot' is missing '$Folder'. Use an updated Core package."
     }
     return $path
 }
 
+# Downloads and extracts GPO-Additional.zip once per run and returns its Backups folder.
 function Initialize-CcdcAdditionalGpoDraftEnvironment {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$BackupRoot)
+    param()
 
-    if (-not $script:CcdcGpoUsesSplitDraft) { return $BackupRoot }
-    if ($script:CcdcGpoAdditionalDraftLoaded) { return $script:CcdcGpoAdditionalDraftBackupRoot }
-    # Always resolve through the (ETag-checked) archive fetcher: the old Test-Path shortcut
-    # reused a previously downloaded zip with no freshness check, so a stale Additional zip
-    # could be served forever after a publish.
+    if ($script:CcdcGpoAdditionalDraftBackupRoot) { return $script:CcdcGpoAdditionalDraftBackupRoot }
     $archivePath = Join-Path $script:CcdcGpoArchiveExtractRoot 'GPO-Additional.zip'
     Get-CcdcGpoArchive -Uri $script:CcdcAdditionalGpoArchiveUri -Path $archivePath -PackageLabel 'additional GPO package' | Out-Null
-    $script:CcdcGpoAdditionalDraftArchivePath = $archivePath
-
-    $additionalExtractRoot = Join-Path $script:CcdcGpoArchiveExtractRoot 'AdditionalDraft'
-    Expand-CcdcGpoArchiveIfChanged -ArchivePath $archivePath -ExtractRoot $additionalExtractRoot -PackageLabel 'Additional draft GPO package' -ErrorLabel 'Additional draft GPO package'
-
-    $additionalBackupRoot = Get-CcdcDraftArchiveBackupRoot -ExtractRoot $additionalExtractRoot
-    Assert-CcdcDraftBackups -BackupRoot $additionalBackupRoot -RequiredNames $script:CcdcAdditionalDraftGpos -PackageLabel 'Additional draft GPO package'
-    $script:CcdcGpoAdditionalDraftBackupRoot = $additionalBackupRoot
-    $script:CcdcGpoAdditionalDraftLoaded = $true
+    $script:CcdcGpoAdditionalDraftBackupRoot = Expand-CcdcGpoArchive -ArchivePath $archivePath `
+        -ExtractRoot (Join-Path $script:CcdcGpoArchiveExtractRoot 'AdditionalDraft') -PackageLabel 'Additional draft GPO package'
     Write-Status -Level Info 'Additional GPO archive validated for the selected optional GPOs'
-    return $additionalBackupRoot
+    return $script:CcdcGpoAdditionalDraftBackupRoot
 }
 
 function Find-CcdcGpoBackupId {
@@ -270,23 +127,18 @@ function Import-CcdcGpo {
         [string]$Server
     )
 
-    $draftName = if ($script:CcdcGpoDraftAliases.ContainsKey($Name)) { $script:CcdcGpoDraftAliases[$Name] } else { $Name }
-    $backupId = if (Test-Path -LiteralPath $BackupRoot -PathType Container) {
-        Find-CcdcGpoBackupId -Name $draftName -BackupRoot $BackupRoot
+    $importBackupRoot = if ($Name -in $script:CcdcAdditionalDraftGpos) { Initialize-CcdcAdditionalGpoDraftEnvironment } else { $BackupRoot }
+    $backupId = if (Test-Path -LiteralPath $importBackupRoot -PathType Container) {
+        Find-CcdcGpoBackupId -Name $Name -BackupRoot $importBackupRoot
     } else { $null }
-    $importBackupRoot = $BackupRoot
-    if ($script:CcdcGpoUsesSplitDraft -and $draftName -in $script:CcdcAdditionalDraftGpos) {
-        $importBackupRoot = Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $BackupRoot
-        $backupId = Find-CcdcGpoBackupId -Name $draftName -BackupRoot $importBackupRoot
-    }
-    if (-not $backupId) { throw "Draft package has no backup for GPO '$draftName' (requested as '$Name')" }
+    if (-not $backupId) { throw "GPO package has no backup for GPO '$Name'" }
     if (-not $TargetName) { $TargetName = $Name }
 
     $serverParams = @{}
     if ($Server) { $serverParams.Server = $Server }
     $rpcRule = $null
     $inboundRpcScope = @()
-    if ($draftName -in 'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline') {
+    if ($Name -in 'CCDC v1 Domain Controller Baseline', 'CCDC v1 Domain Firewall Baseline') {
         $domain = Get-ADDomain @serverParams -ErrorAction Stop
         if (-not $Server) { $serverParams.Server = $domain.PDCEmulator }
 
@@ -295,7 +147,7 @@ function Import-CcdcGpo {
             Direction = 'Outbound'; Protocol = 'TCP'
             RemotePort = @('135', '49152-65535')
         }
-        if ($draftName -eq 'CCDC v1 Domain Controller Baseline') {
+        if ($Name -eq 'CCDC v1 Domain Controller Baseline') {
             $rpcRule.Name = 'CCDC-DC-RPC-Out'
             $rpcRule.DisplayName = 'CCDC RPC to domain controllers (TCP-Out)'
             $rpcRule.RemoteAddress = @(Get-CcdcGpoRpcAddress -Role DC @serverParams)
@@ -307,65 +159,27 @@ function Import-CcdcGpo {
             $rpcRule.DisplayName = 'CCDC AD CS Enrollment RPC (TCP-Out)'
             $rpcRule.RemoteAddress = @(Get-CcdcGpoRpcAddress -Role ADCS @serverParams)
         }
-        if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
     }
 
     Import-GPO -BackupId $backupId -Path $importBackupRoot -TargetName $TargetName `
         -CreateIfNeeded @serverParams -ErrorAction Stop | Out-Null
     if ($rpcRule) {
-        $supportsGpoSession = $true
-        foreach ($ruleCmdletName in 'Get-NetFirewallRule', 'Set-NetFirewallRule', 'Remove-NetFirewallRule') {
-            $ruleCmdlet = Get-Command -Name $ruleCmdletName -ErrorAction SilentlyContinue
-            if ($null -eq $ruleCmdlet -or
-                -not (@($ruleCmdlet)[0].Parameters.Keys -contains 'GPOSession')) {
-                $supportsGpoSession = $false
-                break
-            }
-        }
-        $policyStore = "$($domain.DNSRoot)\$TargetName"
-
-        $sessionFailure = $null
-        if ($supportsGpoSession) {
-            try {
-                $gpoSession = Open-NetGPO -PolicyStore $policyStore `
-                    -DomainController $serverParams.Server -ErrorAction Stop
-                if (-not $gpoSession) { throw "Cannot edit firewall rules: Open-NetGPO returned no session for '$TargetName'." }
-                if ($rpcRule.RemoteAddress.Count -gt 0) {
-                    Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule -GPOSession $gpoSession
-                    if ($inboundRpcScope.Count -gt 0) {
-                        Set-CcdcGpoInboundRpcScope -GpoName $TargetName -RemoteAddress $inboundRpcScope -GPOSession $gpoSession
-                    }
-                } else {
-                    # Remove the placeholder rule that Import-GPO restored from the backup.
-                    Remove-NetFirewallRule -GPOSession $gpoSession -Name $rpcRule.Name -ErrorAction Stop
-                    Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
+        # The imported rules are v2.31 entries, which NetSecurity cannot edit on every build (error 1306 on 2016/2019),
+        # so the rule entries are always written through the GPO's registry policy.
+        try {
+            if ($rpcRule.RemoteAddress.Count -gt 0) {
+                Set-CcdcGpoFirewallRuleRegistry -GpoName $TargetName -Rule $rpcRule
+                if ($inboundRpcScope.Count -gt 0) {
+                    Set-CcdcGpoInboundRpcScope -GpoName $TargetName -RemoteAddress $inboundRpcScope
                 }
-                Save-NetGPO -GPOSession $gpoSession -ErrorAction Stop
-            } catch {
-                # Windows Server 2016/2019 reject edits to the imported v2.31 rules (error 1306, revision mismatch).
-                # Nothing was saved; the unsaved session is dropped and the edit is redone through the GPO's registry policy.
-                $sessionFailure = $_.Exception.Message
-                $gpoSession = $null
-                Write-Warning "Editing firewall rules in '$TargetName' through the NetSecurity session failed ($sessionFailure); writing the rule entries into the GPO registry policy instead."
+            } else {
+                # Remove the placeholder rule that Import-GPO restored from the backup.
+                Remove-CcdcGpoFirewallRuleRegistry -GpoName $TargetName -RuleName $rpcRule.Name
+                Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
             }
-        }
-        if (-not $supportsGpoSession -or $sessionFailure) {
-            try {
-                if ($rpcRule.RemoteAddress.Count -gt 0) {
-                    Set-CcdcGpoFirewallRule -GpoName $TargetName -Rule $rpcRule
-                    if ($inboundRpcScope.Count -gt 0) {
-                        Set-CcdcGpoInboundRpcScope -GpoName $TargetName -RemoteAddress $inboundRpcScope
-                    }
-                } else {
-                    # Remove the placeholder rule that Import-GPO restored from the backup.
-                    try { Remove-NetFirewallRule -PolicyStore $policyStore -Name $rpcRule.Name -ErrorAction Stop }
-                    catch { Remove-CcdcGpoFirewallRuleRegistry -GpoName $TargetName -RuleName $rpcRule.Name }
-                    Write-Warning "Skipping AD CS enrollment RPC in '$TargetName': no AD CS enrollment services were found in Active Directory."
-                }
-            } catch {
-                # Never fail the whole link step over the address scope; the baseline keeps its safe placeholder/LocalSubnet values.
-                Write-Warning "Could not set the RPC remote addresses in '$TargetName' on this Windows build: $($_.Exception.Message). The GPO keeps its imported values (outbound placeholder 192.0.2.254, inbound LocalSubnet); add the domain controller addresses by hand."
-            }
+        } catch {
+            # Never fail the whole link step over the address scope; the baseline keeps its safe placeholder/LocalSubnet values.
+            Write-Warning "Could not set the RPC remote addresses in '$TargetName': $($_.Exception.Message). The GPO keeps its imported values (outbound placeholder 192.0.2.254, inbound LocalSubnet); add the domain controller addresses by hand."
         }
     }
     return (Get-GPO -Name $TargetName @serverParams -ErrorAction Stop)
@@ -379,28 +193,14 @@ function Set-CcdcGpoInboundRpcScope {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$GpoName,
-        [Parameter(Mandatory=$true)][string[]]$RemoteAddress,
-        [string]$GPOSession
+        [Parameter(Mandatory=$true)][string[]]$RemoteAddress
     )
 
-    if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
-    $store = if ($GPOSession) { @{ GPOSession = $GPOSession } } else {
-        @{ PolicyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName" }
-    }
     foreach ($ruleName in $script:CcdcDcInboundRpcRuleNames) {
-        $present = Get-NetFirewallRule @store -Name $ruleName -ErrorAction Ignore
-        if (-not $present -and -not $GPOSession -and (Get-CcdcGpoFirewallRuleRegistryValue -GpoName $GpoName -RuleName $ruleName)) { $present = $true }
-        if (-not $present) {
-            throw "Cannot scope inbound RPC in '$GpoName': rule '$ruleName' is missing from the imported baseline."
-        }
-        try {
-            Set-NetFirewallRule @store -Name $ruleName -RemoteAddress $RemoteAddress -ErrorAction Stop
-        } catch {
-            if ($GPOSession) { throw }
-            Set-CcdcGpoFirewallRuleAddressRegistry -GpoName $GpoName -RuleName $ruleName -RemoteAddress $RemoteAddress
-        }
+        Set-CcdcGpoFirewallRuleAddressRegistry -GpoName $GpoName -RuleName $ruleName -RemoteAddress $RemoteAddress
     }
 }
+
 
 function Get-CcdcGpoRpcAddress {
     [CmdletBinding()]
@@ -594,34 +394,7 @@ function Invoke-CcdcGpUpdate {
     }
 }
 
-function Set-CcdcGpoFirewallRule {
-    # Creates or replaces one allow rule in a domain GPO. $Rule holds the remaining
-    # New-NetFirewallRule parameters and must include Name.
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][string]$GpoName,
-        [Parameter(Mandatory=$true)][hashtable]$Rule,
-        [string]$GPOSession
-    )
-
-    if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
-    $store = if ($GPOSession) { @{ GPOSession = $GPOSession } } else {
-        @{ PolicyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$GpoName" }
-    }
-    try {
-        if (Get-NetFirewallRule @store -Name $Rule.Name -ErrorAction Ignore) {
-            Remove-NetFirewallRule @store -Name $Rule.Name -ErrorAction Stop
-        }
-        New-NetFirewallRule @store -Action Allow -Enabled True @Rule -ErrorAction Stop | Out-Null
-    } catch {
-        # Windows Server 2016/2019 refuse to edit rules stored as v2.31 (error 1306). A session caller handles its own fallback.
-        if ($GPOSession) { throw }
-        Write-Warning "NetSecurity could not write rule '$($Rule.Name)' in '$GpoName' ($($_.Exception.Message)); writing it into the GPO registry policy instead."
-        Set-CcdcGpoFirewallRuleRegistry -GpoName $GpoName -Rule $Rule
-    }
-}
-
-# ---- registry-policy fallback for firewall rules (works on every Windows Server build) ----------------------------
+# ---- GPO registry policy: how firewall rule entries in imported GPOs are edited (works on every Windows Server build) ----
 # A GPO stores each firewall rule as a REG_SZ under HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules,
 # value name = rule name, data = 'v2.31|Action=Allow|Active=TRUE|Dir=Out|Protocol=6|RPort=135|RA4=192.0.2.1|Name=...|'.
 # Set-GPRegistryValue writes it and bumps the GPO version, without the NetSecurity revision check behind error 1306.
@@ -716,70 +489,49 @@ function Remove-CcdcGpoFirewallRuleRegistry {
     Remove-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName $RuleName -ErrorAction Stop | Out-Null
 }
 
-# Service-role GPOs are imported from the draft package. Only domain-specific edits
+# Service-role GPOs are imported from the GPO packages. Only domain-specific edits
 # remain here; static service, registry, security-template, and firewall settings live
-# in the corresponding backup.
+# in the corresponding backup. GpoName is the deployed display name, Backup the package backup it is imported from.
 $script:CcdcServiceRoles = @{
-    Web = @{ GpoName = 'Web Servers Firewall Policy' }
-    Mail = @{ GpoName = 'Mail Servers Firewall Policy' }
-    Database = @{ GpoName = 'CCDC MSSQL Access' }
-    SQLBrowser = @{ GpoName = 'CCDC SQL Browser Access' }
-    WinRM = @{ GpoName = 'CCDC Preserve WinRM' }
-    SSH = @{ GpoName = 'CCDC SSH Access' }
+    Web = @{ GpoName = 'Web Servers Firewall Policy'; Backup = 'CCDC v1 Web Firewall Role' }
+    Mail = @{ GpoName = 'Mail Servers Firewall Policy'; Backup = 'CCDC v1 Mail Firewall Role' }
+    Database = @{ GpoName = 'CCDC MSSQL Access'; Backup = 'CCDC v1 MSSQL Role' }
+    SQLBrowser = @{ GpoName = 'CCDC SQL Browser Access'; Backup = 'CCDC v1 SQL Browser Access' }
+    WinRM = @{ GpoName = 'CCDC Preserve WinRM'; Backup = 'CCDC v1 WinRM Access' }
+    SSH = @{ GpoName = 'CCDC SSH Access'; Backup = 'CCDC v1 SSH Access' }
     LinuxSSH = @{
-        GpoName = 'CCDC Linux SSH Logon'
+        GpoName = 'CCDC Linux SSH Logon'; Backup = 'CCDC v1 Linux SSH Logon'
         PrivilegeRights = @(
             @{ Name = 'SeRemoteInteractiveLogonRight'; IncludeDomainUsers = $true; IncludeDomainAdmins = $true }
         )
     }
     RDP = @{
-        GpoName = 'CCDC RDP Access'
+        GpoName = 'CCDC RDP Access'; Backup = 'CCDC v1 RDP Access'
         PrivilegeRights = @(
             @{ Name = 'SeRemoteInteractiveLogonRight'; Sids = @('S-1-5-32-544', 'S-1-5-32-555'); IncludeDomainAdmins = $true }
         )
     }
-    FTP = @{ GpoName = 'CCDC FTP Access' }
-    SMB = @{ GpoName = 'CCDC SMB Access' }
-    Ping = @{ GpoName = 'CCDC Ping Access' }
-    SNMP = @{ GpoName = 'CCDC SNMP Access' }
-    ADCS = @{ GpoName = 'CCDC ADCS Access' }
-    XAMPP = @{ GpoName = 'CCDC XAMPP Ports' }
-    MySQLMariaDB = @{ GpoName = 'CCDC MySQL-MariaDB Ports' }
+    FTP = @{ GpoName = 'CCDC FTP Access'; Backup = 'CCDC v1 FTP Access' }
+    SMB = @{ GpoName = 'CCDC SMB Access'; Backup = 'CCDC v1 SMB Access' }
+    Ping = @{ GpoName = 'CCDC Ping Access'; Backup = 'CCDC v1 Ping Access' }
+    SNMP = @{ GpoName = 'CCDC SNMP Access'; Backup = 'CCDC v1 SNMP Access' }
+    ADCS = @{ GpoName = 'CCDC ADCS Access'; Backup = 'CCDC v1 ADCS Access' }
+    XAMPP = @{ GpoName = 'CCDC XAMPP Ports'; Backup = 'CCDC v1 XAMPP Ports' }
+    MySQLMariaDB = @{ GpoName = 'CCDC MySQL-MariaDB Ports'; Backup = 'CCDC v1 MySQL-MariaDB Ports' }
 }
-
-$script:CcdcServiceRoleDraftNames = @{
-    Web = 'CCDC v1 Web Firewall Role'; Mail = 'CCDC v1 Mail Firewall Role'
-    Database = 'CCDC v1 MSSQL Role'; SQLBrowser = 'CCDC v1 SQL Browser Access'
-    WinRM = 'CCDC v1 WinRM Access'; SSH = 'CCDC v1 SSH Access'
-    LinuxSSH = 'CCDC v1 Linux SSH Logon'; RDP = 'CCDC v1 RDP Access'
-    FTP = 'CCDC v1 FTP Access'; SMB = 'CCDC v1 SMB Access'
-    Ping = 'CCDC v1 Ping Access'; SNMP = 'CCDC v1 SNMP Access'
-    ADCS = 'CCDC v1 ADCS Access'; XAMPP = 'CCDC v1 XAMPP Ports'
-    MySQLMariaDB = 'CCDC v1 MySQL-MariaDB Ports'
-}
-
 function Get-CcdcGptTmplLine {
-    # Returns the lines of a GptTmpl.inf (or a new template header). The [Version] signature must be exactly
-    # "$CHICAGO$" or secedit rejects the file as corrupted and SceCli logs 1001 on every refresh. A template
-    # left behind with the old truncated signature "$CHICAGO" is repaired here.
+    # Returns the lines of a GptTmpl.inf, or a new template header. The [Version] signature must be exactly
+    # "$CHICAGO$" or secedit rejects the file as corrupted and SceCli logs 1001 on every refresh.
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$InfPath)
-    if (Test-Path -LiteralPath $InfPath) {
-        $lines = @(Get-Content -LiteralPath $InfPath)
-    } else {
-        $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1')
-    }
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -match '^\s*signature\s*=\s*"\$CHICAGO\$?"\s*$') { $lines[$i] = 'signature="$CHICAGO$"' }
-    }
-    return $lines
+    if (Test-Path -LiteralPath $InfPath) { return @(Get-Content -LiteralPath $InfPath) }
+    return @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1')
 }
 
 function Set-CcdcGptTmplLineValue {
-    # Pure: returns template lines with "Name = Value" set inside [Section]. Idempotent. Section headers are
-    # matched case-insensitively and trimmed; if the section appears more than once (a file written twice by an
-    # earlier version) the bodies are merged into the first occurrence, so there is exactly one section. Other
-    # lines in the section, and all other sections, are kept in order. Duplicate Name lines collapse to one.
+    # Pure: returns template lines with "Name = Value" set inside [Section] (first occurrence, header matched
+    # case-insensitively and trimmed). Replaces an existing Name line, else adds it at the end of the section,
+    # else appends the section. Idempotent; all other lines are kept in order.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Lines,
@@ -787,69 +539,46 @@ function Set-CcdcGptTmplLineValue {
         [Parameter(Mandatory=$true)][string]$Name,
         [Parameter(Mandatory=$true)][string]$Value
     )
-    $rest = New-Object System.Collections.Generic.List[string]
-    $body = New-Object System.Collections.Generic.List[string]
-    $insertAt = -1
-    $inTarget = $false
+    $out = New-Object System.Collections.Generic.List[string]
+    $newLine = "$Name = $Value"
+    $namePattern = '^\s*' + [regex]::Escape($Name) + '\s*='
+    $inTarget = $false; $found = $false; $placed = $false
     foreach ($line in $Lines) {
         if ($line -match '^\s*\[[^\]]+\]\s*$') {
-            $inTarget = ($line.Trim() -ieq "[$Section]")
-            if ($inTarget) {
-                if ($insertAt -lt 0) { $insertAt = $rest.Count }
-                continue
-            }
+            if ($inTarget -and -not $placed) { $out.Add($newLine); $placed = $true }
+            $inTarget = (-not $found) -and ($line.Trim() -ieq "[$Section]")
+            if ($inTarget) { $found = $true }
+        } elseif ($inTarget -and $line -match $namePattern) {
+            $line = $newLine; $placed = $true
         }
-        if ($inTarget) { $body.Add($line) } else { $rest.Add($line) }
+        $out.Add($line)
     }
-    $newLine = "$Name = $Value"
-    $merged = New-Object System.Collections.Generic.List[string]
-    $placed = $false
-    $namePattern = '^\s*' + [regex]::Escape($Name) + '\s*='
-    foreach ($line in $body) {
-        if ($line -match $namePattern) {
-            if (-not $placed) { $merged.Add($newLine); $placed = $true }
-        } elseif (-not ($line.Trim() -ne '' -and $merged.Contains($line))) {
-            $merged.Add($line)
-        }
-    }
-    if (-not $placed) { $merged.Add($newLine) }
-    $out = New-Object System.Collections.Generic.List[string]
-    if ($insertAt -lt 0) { $insertAt = $rest.Count }
-    for ($i = 0; $i -lt $insertAt; $i++) { $out.Add($rest[$i]) }
-    $out.Add("[$Section]")
-    foreach ($m in $merged) { $out.Add($m) }
-    for ($i = $insertAt; $i -lt $rest.Count; $i++) { $out.Add($rest[$i]) }
+    if ($inTarget -and -not $placed) { $out.Add($newLine) }
+    elseif (-not $found) { $out.Add("[$Section]"); $out.Add($newLine) }
     return ,([string[]]$out.ToArray())
 }
 
-function Set-CcdcGpoPrivilegeRight {
+# Resolves a GPO to its SYSVOL folder and AD domain.
+function Get-CcdcGpoSysvolInfo {
     [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][string]$GpoName,
-        [Parameter(Mandatory=$true)][string]$RightName,
-        [Parameter(Mandatory=$true)][string[]]$Sid
-    )
-
+    param([Parameter(Mandatory=$true)][string]$GpoName)
     $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
     $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $securityPath = Join-Path $gpoPath 'Machine\Microsoft\Windows NT\SecEdit'
-    $null = New-Item -Path $securityPath -ItemType Directory -Force
-    $infPath = Join-Path $securityPath 'GptTmpl.inf'
-    $lines = @(Get-CcdcGptTmplLine -InfPath $infPath)
+    return @{ Gpo = $gpo; Domain = $domain; Path = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}" }
+}
 
-    $rightValue = (($Sid | Sort-Object -Unique | ForEach-Object { "*$_" }) -join ',')
-    $lines = Set-CcdcGptTmplLineValue -Lines $lines -Section 'Privilege Rights' -Name $RightName -Value $rightValue
-    Set-Content -LiteralPath $infPath -Value $lines -Encoding Unicode
-
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
+# After SYSVOL files changed: registers the client-side extension pair on the GPO and bumps the machine version
+# in gpt.ini and in AD so clients pick the change up.
+function Update-CcdcGpoMachineVersion {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][hashtable]$Info, [Parameter(Mandatory=$true)][string]$ExtensionPair)
+    $adGpo = Get-ADObject -Identity "CN={$($Info.Gpo.Id)},CN=Policies,CN=System,$($Info.Domain.DistinguishedName)" `
         -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $pair = '[{827D319E-6EAC-11D2-A4EA-00C04F79F83A}{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}]'
     $extensions = [string]$adGpo.gPCMachineExtensionNames
-    if (-not $extensions.Contains($pair)) {
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = ($extensions + $pair) } -ErrorAction Stop
+    if (-not $extensions.Contains($ExtensionPair)) {
+        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = ($extensions + $ExtensionPair) } -ErrorAction Stop
     }
-    $gptIni = Join-Path $gpoPath 'gpt.ini'
+    $gptIni = Join-Path $Info.Path 'gpt.ini'
     if (-not (Test-Path -LiteralPath $gptIni)) { throw "GPO GPT.INI is missing: $gptIni" }
     $versionText = Get-Content -LiteralPath $gptIni -Raw
     $currentVersion = [int]([regex]::Match($versionText, '(?m)^Version=(\d+)').Groups[1].Value)
@@ -857,6 +586,9 @@ function Set-CcdcGpoPrivilegeRight {
     Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
     Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
 }
+
+# Security Settings client-side extension (GptTmpl.inf) and its snap-in.
+$script:CcdcSecurityExtensionPair = '[{827D319E-6EAC-11D2-A4EA-00C04F79F83A}{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}]'
 
 function Set-CcdcGpoSecurityTemplateValue {
     [CmdletBinding()]
@@ -867,29 +599,25 @@ function Set-CcdcGpoSecurityTemplateValue {
         [Parameter(Mandatory=$true)][string]$Value
     )
 
-    $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
-    $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $securityPath = Join-Path $gpoPath 'Machine\Microsoft\Windows NT\SecEdit'
+    $info = Get-CcdcGpoSysvolInfo -GpoName $GpoName
+    $securityPath = Join-Path $info.Path 'Machine\Microsoft\Windows NT\SecEdit'
     $null = New-Item -Path $securityPath -ItemType Directory -Force
     $infPath = Join-Path $securityPath 'GptTmpl.inf'
-    $lines = @(Get-CcdcGptTmplLine -InfPath $infPath)
-    $lines = Set-CcdcGptTmplLineValue -Lines $lines -Section $Section -Name $Name -Value $Value
+    $lines = Set-CcdcGptTmplLineValue -Lines @(Get-CcdcGptTmplLine -InfPath $infPath) -Section $Section -Name $Name -Value $Value
     Set-Content -LiteralPath $infPath -Value $lines -Encoding Unicode
+    Update-CcdcGpoMachineVersion -Info $info -ExtensionPair $script:CcdcSecurityExtensionPair
+}
 
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
-        -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $pair = '[{827D319E-6EAC-11D2-A4EA-00C04F79F83A}{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}]'
-    $extensions = [string]$adGpo.gPCMachineExtensionNames
-    if (-not $extensions.Contains($pair)) {
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = ($extensions + $pair) } -ErrorAction Stop
-    }
-    $gptIni = Join-Path $gpoPath 'gpt.ini'
-    $versionText = Get-Content -LiteralPath $gptIni -Raw
-    $currentVersion = [int]([regex]::Match($versionText, '(?m)^Version=(\d+)').Groups[1].Value)
-    $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
-    Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
-    Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
+function Set-CcdcGpoPrivilegeRight {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$GpoName,
+        [Parameter(Mandatory=$true)][string]$RightName,
+        [Parameter(Mandatory=$true)][string[]]$Sid
+    )
+
+    $rightValue = (($Sid | Sort-Object -Unique | ForEach-Object { "*$_" }) -join ',')
+    Set-CcdcGpoSecurityTemplateValue -GpoName $GpoName -Section 'Privilege Rights' -Name $RightName -Value $rightValue
 }
 
 function Set-CcdcGpoLocalGroupPreference {
@@ -900,10 +628,8 @@ function Set-CcdcGpoLocalGroupPreference {
         [Parameter(Mandatory=$true)][string]$MemberSid
     )
 
-    $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
-    $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $prefPath = Join-Path $gpoPath 'Machine\Preferences\Groups'
+    $info = Get-CcdcGpoSysvolInfo -GpoName $GpoName
+    $prefPath = Join-Path $info.Path 'Machine\Preferences\Groups'
     $null = New-Item -Path $prefPath -ItemType Directory -Force
     $groupsXml = Join-Path $prefPath 'Groups.xml'
     $xml = @"
@@ -919,20 +645,7 @@ function Set-CcdcGpoLocalGroupPreference {
 </Groups>
 "@
     Set-Content -LiteralPath $groupsXml -Value $xml -Encoding UTF8
-
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
-        -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $pair = '[{17D89FEC-5C44-4972-B12D-241CAEF74509}{B087BE9D-ED37-454F-AF9C-04291E351182}]'
-    $extensions = [string]$adGpo.gPCMachineExtensionNames
-    if (-not $extensions.Contains($pair)) {
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = ($extensions + $pair) } -ErrorAction Stop
-    }
-    $gptIni = Join-Path $gpoPath 'gpt.ini'
-    $versionText = Get-Content -LiteralPath $gptIni -Raw
-    $currentVersion = [int]([regex]::Match($versionText, '(?m)^Version=(\d+)').Groups[1].Value)
-    $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
-    Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
-    Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
+    Update-CcdcGpoMachineVersion -Info $info -ExtensionPair '[{17D89FEC-5C44-4972-B12D-241CAEF74509}{B087BE9D-ED37-454F-AF9C-04291E351182}]'
 }
 
 function Add-CcdcServiceRoleGpo {
@@ -947,9 +660,7 @@ function Add-CcdcServiceRoleGpo {
     $definition = $script:CcdcServiceRoles[$Role]
     if (-not $definition) { throw "Unknown service role '$Role'" }
     $gpoName = $definition.GpoName
-    $draftName = $script:CcdcServiceRoleDraftNames[$Role]
-    if (-not $draftName) { throw "No draft GPO is mapped for service role '$Role'." }
-    $gpo = Import-CcdcGpo -Name $draftName -BackupRoot $script:CcdcGpoActiveBackupRoot -TargetName $gpoName
+    $gpo = Import-CcdcGpo -Name $definition.Backup -BackupRoot $script:CcdcGpoActiveBackupRoot -TargetName $gpoName
 
     if ($Role -eq 'WinRM') {
         $domainUsersSid = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-513"
@@ -968,7 +679,7 @@ function Add-CcdcServiceRoleGpo {
                 if ($comp.IPv4Address) { $comp.IPv4Address }
             } | Where-Object { $_ } | Sort-Object -Unique)
             if ($caAddresses.Count -gt 0) {
-                Set-CcdcGpoFirewallRule -GpoName $fwGpoName -Rule @{
+                Set-CcdcGpoFirewallRuleRegistry -GpoName $fwGpoName -Rule @{
                     Name = 'CCDC-ADCS-Enrollment-RPC-Out'
                     DisplayName = 'CCDC AD CS Enrollment RPC (TCP-Out)'
                     Direction = 'Outbound'; Protocol = 'TCP'

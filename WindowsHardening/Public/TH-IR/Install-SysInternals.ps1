@@ -25,22 +25,11 @@ function Install-SysInternals {
         } else {
             $zip = Join-Path $env:TEMP 'SysinternalsSuite.zip'
             try {
-                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
                 if (-not (Get-FileFromUrl -Url $InstallerUrl -OutputPath $zip)) { throw 'The download helper reported failure.' }
             } catch {
                 throw "Could not download the official Sysinternals Suite. Supply -InstallerPath or a direct -InstallerUrl. $($_.Exception.Message)"
             }
         }
-        if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-Item -LiteralPath $zip).Length -lt 100000) {
-            throw 'The Sysinternals archive is missing or too small to be valid.'
-        }
-        $stream = [IO.File]::OpenRead($zip)
-        try {
-            $signature = New-Object byte[] 4
-            [void]$stream.Read($signature, 0, $signature.Length)
-            if ([BitConverter]::ToString($signature) -ne '50-4B-03-04') { throw 'The Sysinternals download is not a ZIP archive.' }
-        } finally { $stream.Dispose() }
-
         if (-not (Test-Path -LiteralPath $InstallPath -PathType Container)) { New-Item -Path $InstallPath -ItemType Directory -Force | Out-Null }
         # InstallPath may already hold other tools: extract to a temp folder, then copy over it.
         $extractTemp = Join-Path ([IO.Path]::GetTempPath()) ('Sysinternals-' + [guid]::NewGuid().ToString('N'))

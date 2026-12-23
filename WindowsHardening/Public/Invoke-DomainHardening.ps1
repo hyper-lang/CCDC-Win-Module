@@ -30,18 +30,8 @@ function Invoke-DomainHardening {
         Skip administrator-group membership cleanup without skipping GPO processing.
     .PARAMETER SaltPhrase
         Salt phrase for generated passwords. If omitted, password functions prompt.
-    .PARAMETER GpoZipPath
-        Deprecated legacy archive parameter. Invoke-DomainHardening does not use the
-        legacy GPO archive. Use -GpoDraftPath or -GpoDraftUri.
     .PARAMETER GpoCachePath
         Folder used for downloaded packages and extracted backups.
-    .PARAMETER GpoDraftPath
-        Local expanded gpo-v1 package folder, its Backups folder, or a ZIP package.
-    .PARAMETER GpoDraftUri
-        URI from which to download a full gpo-v1 draft ZIP. If omitted, the runner downloads
-        the core split archive from public-ccdc-resources and downloads the additional archive
-        only when an optional profile or named firewall-port exception is selected. No legacy
-        archive fallback is used.
     .PARAMETER GpoBackupPath
         Parent folder for the timestamped backup of the domain's existing GPOs.
         Defaults to the hardening log folder.
@@ -114,10 +104,7 @@ function Invoke-DomainHardening {
     param(
         [switch]$SkipPasswordChange,
         [string]$SaltPhrase,
-        [string]$GpoZipPath,
         [string]$GpoCachePath,
-        [string]$GpoDraftPath,
-        [string]$GpoDraftUri,
         [string]$GpoBackupPath,
         [hashtable]$RoleServers = @{},
         [switch]$SkipAdminUserRemoval,
@@ -152,10 +139,6 @@ function Invoke-DomainHardening {
 
     Start-HardeningRun -State $State -Title 'Domain Hardening' -LogPath $LogPath -PrerequisiteFailurePrefix 'Domain hardening pre-flight failed'
 
-    if ($GpoZipPath) {
-        Write-Status -Level Warning 'GpoZipPath is ignored by draft-only domain hardening; use GpoDraftPath or GpoDraftUri.'
-    }
-
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
@@ -170,7 +153,7 @@ function Invoke-DomainHardening {
     $gpoReady = $false
     $script:CcdcGpoRunState = $State
     try {
-        $backupRoot = Initialize-CcdcGpoDraftEnvironment -DraftUri $GpoDraftUri -DraftPath $GpoDraftPath -CachePath $GpoCachePath
+        $backupRoot = Initialize-CcdcGpoDraftEnvironment -CachePath $GpoCachePath
         $script:CcdcGpoActiveBackupRoot = $backupRoot
         $domainGpoBackup = Backup-DomainGpos -Path $GpoBackupPath -State $State
         Write-Status "Pre-hardening domain GPO backup: $domainGpoBackup" -State $State
@@ -355,7 +338,7 @@ function Invoke-DomainHardening {
             $pass = @(& $selectAdditionalRoles $remainingDefinitions | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1)[0]
             if (-not $pass -or $pass.Count -eq 0) { break }
             try {
-                Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $backupRoot | Out-Null
+                Initialize-CcdcAdditionalGpoDraftEnvironment | Out-Null
             } catch {
                 if ($firstPromptPass) {
                     Write-Status -Level Warning "Additional draft GPO package unavailable; skipping all GPO linking. $($_.Exception.Message)" -State $State
@@ -375,7 +358,7 @@ function Invoke-DomainHardening {
     $hasSelectedAdditionalRole = @($selectedAdditionalRoleServers.Values | Where-Object { @($_).Count -gt 0 }).Count -gt 0
     if ($gpoReady -and ($hasSelectedAdditionalRole -or $FirewallPortRulesToAdd.Count -gt 0)) {
         try {
-            Initialize-CcdcAdditionalGpoDraftEnvironment -BackupRoot $backupRoot | Out-Null
+            Initialize-CcdcAdditionalGpoDraftEnvironment | Out-Null
         } catch {
             Write-Status -Level Warning "Additional draft GPO package unavailable; skipping all GPO linking. $($_.Exception.Message)" -State $State
             $gpoReady = $false
@@ -386,10 +369,10 @@ function Invoke-DomainHardening {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
     $script:CcdcFirewallBaselineLinked = $false
     $State.NextStepLabel = 'Domain 4/18'
-    Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
+    Invoke-CcdcDomainGpoLink -Key DcBaseline -BackupRoot $backupRoot -State $State
 
     $State.NextStepLabel = 'Domain 5/18'
-    Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
+    Invoke-CcdcDomainGpoLink -Key Firewall -BackupRoot $backupRoot -State $State
 
     # Additional roles that must follow the firewall baseline (AD CS edits that GPO; see $deferredAdditionalRoles).
     if ($deferredAdditionalSelection.Count -gt 0) {
@@ -398,11 +381,11 @@ function Invoke-DomainHardening {
 
     # The audit GPOs do not set Windows Defender Firewall state (the domain firewall baseline GPO is its only owner), so audit linking
     # no longer depends on the firewall step. The firewall GPOs are still linked first (unchanged order); a failed firewall step is
-    # reported by Link-DomainFirewallGpo itself.
+    # reported by the Firewall link row itself.
     $State.NextStepLabel = 'Domain 6/18'
     if ($auditReady) {
         $auditParams = @{
-            BackupPath = $domainGpoBackup; DraftPath = $auditDraftPath
+            BackupPath = $domainGpoBackup; SourcePath = $auditDraftPath
             DeploymentParameter = $AuditDeploymentParameter; TranscriptionOutputDirectory = $AuditTranscriptionOutputDirectory
             EventLogReaderSid = $AuditEventLogReaderSid; EventLogReaderSddl = $AuditEventLogReaderSddl
             State = $State
@@ -418,14 +401,14 @@ function Invoke-DomainHardening {
     }
 
     $State.NextStepLabel = 'Domain 7/18'
-    Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State
+    Invoke-CcdcDomainGpoLink -Key Web -BackupRoot $backupRoot -State $State
 
     $State.NextStepLabel = 'Domain 8/18'
-    Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
+    Invoke-CcdcDomainGpoLink -Key UpdateInterval -BackupRoot $backupRoot -State $State
 
     $State.NextStepLabel = 'Domain 9/18'
-    Link-DomainCommonBaselineGpo -BackupRoot $backupRoot -State $State
-    Link-DomainUserRightsGpo -State $State -StepLabel 'Domain 10/18'
+    Invoke-CcdcDomainGpoLink -Key Common -BackupRoot $backupRoot -State $State
+    Invoke-CcdcDomainGpoLink -Key UserRights -BackupRoot $backupRoot -State $State
 
     # Best-effort local Defender enable on this DC, attempted only after the Common Baseline GPO link step above (the Common Baseline carries the Defender values).
     # Enable-Defender defaults to -Mode Audit and stands down when another AV is active; a skip or failure is
@@ -441,8 +424,7 @@ function Invoke-DomainHardening {
     if ($SkipAsr) {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
     } else {
-        $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
-        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 12/18'
+        Invoke-CcdcDomainGpoLink -Key Asr -BackupRoot $backupRoot -AsrBackupPath $AsrBackupPath -State $State
     }
 
     foreach ($definition in $roleDefinitions) {
@@ -476,10 +458,8 @@ function Invoke-DomainHardening {
     }
     if ($SkipSplunkOutbound) {
         Write-Status -Level Skip 'Domain Splunk outbound firewall GPO skipped (-SkipSplunkOutbound)' -State $State
-    } elseif ($SplunkIP) {
-        Link-DomainSplunkOutboundGpo -BackupRoot $backupRoot -State $State
     } else {
-        Write-Status -Level Skip 'No Splunk address supplied; Splunk outbound firewall GPO skipped' -State $State
+        Invoke-CcdcDomainGpoLink -Key Splunk -BackupRoot $backupRoot -SplunkIp $SplunkIP -State $State
     }
 
     Write-Banner 'Refresh Group Policy' -Style Inline -Log -State $State

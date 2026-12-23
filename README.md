@@ -81,9 +81,10 @@ The manifest's `FunctionsToExport` defines the public API. The layout below is r
 ```
 WindowsHardening/
 ├── WindowsHardening.psd1 / .psm1
-├── Public/
+├── Private/         Internal (not exported) functions, mirroring Public/'s section folders
+├── Public/          Files with an exported function
 │   ├── Invoke-WindowsHardening.ps1, Invoke-HardeningMenu.ps1
-│   ├── GPO/         Domain GPO import/link operations and role firewall policies (including Backup-DomainGpos, Link-DomainFirewallGpo, Add-DomainFirewallPortRule, and related commands)
+│   ├── GPO/         Domain GPO import/link operations and role firewall policies (including Backup-DomainGpos, Link-ServerServiceGpo, Add-DomainFirewallPortRule, and related commands)
 │   ├── Users/       Set-AdministratorPassword, Create-CCDCUsers,
 │   │                Set-ZuluPassword, Set-UserPassword, New-ADUserAccount, Remove-AdminUsers
 │   ├── Network/     Set-FirewallConfiguration
@@ -91,7 +92,7 @@ WindowsHardening/
 │   ├── TH-IR/       Install-Splunk, Install-SysInternals, Install-Fibratus, Install-NXLog
 │   ├── Messages/    Write-Status, Show-OperationSummary, Set/Reset-OperationStatus, Start-HardeningLog, Write-Banner,
 │   │                Read-Choice, Read-YesNo, Read-HostAddress, Read-SecretInput
-│   ├── Helpers/     Internal and exported helpers, including Initialize-System,
+│   ├── Helpers/     Exported helpers, including Initialize-System,
 │   │                Initialize-Context, Test-Prerequisites,
 │   │                Test-IsAdministrator, Test-IsDomainController, Test-HostAddress,
 │   │                Get-OperatingSystemInfo, Invoke-HardeningOperation, ConvertTo-PortList,
@@ -106,8 +107,7 @@ Small supporting files are read from `Data/`. The split GPO archives are fetched
 from the public resources repository when needed; domain GPO processing therefore
 requires network access unless an explicit local package is supplied. Output goes
 to the log directory (`-LogPath`, default
-`C:\Windows\Logs\Hardening`): the run log, a firewall backup per run (`fwback_<timestamp>.wfw`),
-and Zulu's `zulu.log` / `users_zulu.csv`. Errors from a `Invoke-WindowsHardening`
+`C:\Windows\Logs\Hardening`): the run log, and Zulu's `zulu.log` / `users_zulu.csv`. Errors from a `Invoke-WindowsHardening`
 run are also appended to `Desktop\errors.txt`.
 
 OS and AD status (version, domain controller or not, domain membership) is
@@ -130,7 +130,7 @@ There are two entry points:
 
 ### Domain Hardening
 
-`Invoke-DomainHardening` runs on a domain controller and imports linked GPOs from the `gpo-v1` draft package. By default it downloads `GPO-Core.zip` from the root of this repository (`https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Core.zip`) when GPO processing starts; the archive contains 16 baseline and standard role policies. If an additional profile or named firewall-port exception is selected, it then downloads and validates `GPO-Additional.zip` (8 optional policies) from `https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Additional.zip`. These mirrored archives are manually refreshed from the adjacent `gpo-v1` generator/canonical archives and maintained separately, like `WindowsHardening.zip`. The additional archive uses a separate backup root so its manifest cannot replace the core archive's manifest. Pass `-GpoDraftUri` for a full package ZIP or `-GpoDraftPath` for a local ZIP or expanded package folder to override the default split packages. The legacy `gpos.zip` archive is not a source for this orchestrator.
+`Invoke-DomainHardening` runs on a domain controller and imports linked GPOs from the `gpo-v1` draft package. By default it downloads `GPO-Core.zip` from the root of this repository (`https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Core.zip`) when GPO processing starts; the archive contains 16 baseline and standard role policies. If an additional profile or named firewall-port exception is selected, it then downloads and validates `GPO-Additional.zip` (8 optional policies) from `https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/GPO-Additional.zip`. These mirrored archives are manually refreshed from the adjacent `gpo-v1` generator/canonical archives and maintained separately, like `WindowsHardening.zip`. The additional archive uses a separate backup root so its manifest cannot replace the core archive's manifest. The legacy `gpos.zip` archive is not a source for this orchestrator.
 
 Every policy starts from an imported draft backup. PowerShell may then make run-specific edits such as setting the Splunk destination, assigning computer security filters, or creating a named port exception from a draft template. The draft package must contain backups for every policy the run can link. If fetching or validating it fails, the GPO stages are skipped and reported, while independent steps such as password changes and account creation continue. The script does not substitute legacy policies.
 
@@ -144,12 +144,12 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/18`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Domain Common Baseline (which carries the Defender policy values), at `Domain 12/18`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` always imports and links `CCDC v1 User Rights` (a shipped Windows-made backup; SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/18`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Domain Common Baseline (which carries the Defender policy values), at `Domain 12/18`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 
 Prerequisite inspection runs only on the DC executing the command. On each member server, inspect its own Defender state and platform version with `Get-MpComputerStatus`; domain GPO delivery does not establish that the local platform can enforce every rule. `Enable-Defender` runs only on the DC (best-effort, after the Defender Baseline GPO link step); it never configures member servers.
 
-To change a rule's mode or add exclusions, edit the exported ASR GPO and re-export it; `Link-DomainAsrGpo` only imports and links the bundled backup. There is no audit-event or mode-flip command.
+To change a rule's mode or add exclusions, edit the exported ASR GPO and re-export it; the domain hardening run only imports and links the bundled backup. There is no audit-event or mode-flip command.
 
 To back the ASR GPO out, unlink or delete it. The run logs `Pre-hardening domain GPO backup: <path>`, a plain copy of every GPO; there is no automatic rollback.
 
@@ -302,7 +302,7 @@ It refuses domain controllers. Run it directly or through `Invoke-WindowsHardeni
 Invoke-LocalHardening -NoPrompt -SplunkIP 192.0.2.5 -OptIn StrictAuth -SkipSection SmbAccess
 Invoke-LocalHardening -SkipPasswordChange -SkipSplunk -SkipVss -LgpoPath C:\Tools\LGPO.exe
 Restore-LocalHardeningSection -BackupPath $backupFolder -Section CommonBaseline -WhatIf
-Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Firewall
+Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess
 ```
 
 - **Selection.** Sections come from the catalog. Defaults apply on every run; `-OptIn StrictAuth` adds
@@ -334,14 +334,14 @@ Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Fire
 - **IPv6.** The local run no longer touches the registry (`DisabledComponents`) and `-SkipIpv6` is gone. In policy mode the firewall step
   writes six `CCDC-IPv6-*` rules to the local policy store: block outbound protocol 41 and Teredo (UDP 3544); block routable IPv6 in and out
   (scoped to exclude `::`, `::1`, `fe80::/10` and `ff02::/16`, because Block beats Allow); allow ICMPv6 types 1-4 and 133-137 on link-local.
-  There is no loopback rule (Windows rejects `::1` as a firewall remote address and does not filter loopback; `::1` is outside the block ranges). DHCPv6 stays blocked by the Block default. They are part of the rollback snapshot and a section restore removes them. SSH,
+  There is no loopback rule (Windows rejects `::1` as a firewall remote address and does not filter loopback; `::1` is outside the block ranges). DHCPv6 stays blocked by the Block default. Remove them by hand if needed. SSH,
   RDP or WinRM reached over a routable IPv6 address stop working; IPv4 and link-local are unaffected.
-- **Re-runs.** A policy-mode re-run leaves the local policy store equal to its choice: `CCDC-*` rules from an earlier run that this run did not write (for example `CCDC-Allow-SSH-TCP-22` when no remote access is chosen now) are removed as the last step. It only removes, never opens. `ports.json` is gone; port labels come from `Data/FirewallProfiles.psd1`.
+- **Fresh runs only.** The module is always run fresh: the firewall step has no restore, rollback or stale-rule cleanup. If it fails the run stops before the bulk policy import. Port labels come from `Data/FirewallProfiles.psd1`.
 - **Applicability and LGPO.** Entries are filtered by OS support (Windows 10/11, Server 2016-2025). `LGPO.exe` is never bundled: pass
   `-LgpoPath`, or a usable local copy or the validated official download is used; an offline host without a copy fails loudly.
   Domain members: the domain GPO wins over local policy.
 - **Backup.** Before any change one `LocalHardening_<timestamp>` folder is written: a copy of `Registry.pol`, the security template
-  (`security.inf`, when a security entry is selected), the firewall export (`firewall.wfw`) and local-policy snapshot (`firewall-policy.json`),
+  (`security.inf`, when a security entry is selected), the firewall export (`firewall.wfw`),
   and `LocalState.json` (the sections and the live value of every registry target). It is a manual escape hatch. See [Local section restore](DEVELOPING.md#local-section-restore).
 - **No readback in production.** The run imports and stops; it does not re-read entries (a test-only readback lives under `tests/support/`).
 - **Catalog applied directly.** The catalog in `Data/LocalCatalog/*.psd1` is rendered in memory at run time and each channel is imported once
@@ -349,7 +349,7 @@ Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Fire
   (see [Local policy bundle](DEVELOPING.md#local-policy-bundle)).
 - **No full-run Restore.** There is no journal or ownership tracking. `Restore-LocalHardeningSection` copies a named section back from the
   backup (preview with `-WhatIf`; `-Force` skips the confirmation, and a service definition value such as `LanmanWorkstation\DependOnService` is never deleted even if the capture recorded it absent; stored policy records and live values are restored independently; a later policy refresh can re-apply
-  stored policy). `-Firewall` puts the local-GPO rules and profile values back from `firewall-policy.json` and is refused only when a GPO would ignore local rules; it never opens or verifies a port. Passwords, accounts, VSS and Splunk
+  stored policy). The firewall is not restored by it (import `firewall.wfw` by hand). Passwords, accounts, VSS and Splunk
   changes from the shared steps cannot be undone by it. Otherwise revert by hand, from a VM snapshot, or by re-imaging.
 - **Held and not wired.** Local ASR and auditing are held. ZeroLogon, RDP-user removal, protocol hardening and the execution policy are
   not called by the local path (recorded in `StepDisposition.psd1`).
@@ -360,7 +360,7 @@ The local-policy catalog data is in `WindowsHardening/Data/LocalCatalog/`. See t
 
 ## Offline fallback for artifact pulls
 
-The domain GPO packages (`GPO-Core.zip`, `GPO-Additional.zip`, or a `-GpoDraftUri` package), and `loader.ps1` (`WindowsHardening.zip` only: the loader installs the module; the local run needs no download) go through one resolver. It tries the internet first.
+The domain GPO packages (`GPO-Core.zip`, `GPO-Additional.zip`), and `loader.ps1` (`WindowsHardening.zip` only: the loader installs the module; the local run needs no download) go through one resolver. It tries the internet first.
 If the pull fails it prints and logs a warning naming the artifact and the error, then looks for the same file in a local copy of the BYU-CCDC repo:
 
 1. Roots passed by the caller (the loader passes its own folder), then every folder in the `CCDC_REPO_ROOT` environment variable (`;` on Windows, `:` elsewhere).
@@ -374,6 +374,7 @@ repo root. The first non-empty match wins.
   version. A copy older than 14 days also logs `STALE LOCAL COPY`. An internet pull logs `source: URL ...` with its SHA-256.
 - **Nothing found.** The GPO stage reports the failure, skips GPO linking and non-GPO hardening continues; the loader throws for `WindowsHardening.zip`.
 - **Loader.** When piped from the web (`irm ... | iex`) there is no local copy to search, so an offline host must run `loader.ps1` from the repo copy (or `Import-Module` it directly).
+- Offline from a downloaded repo: curl the whole repo, then `Import-Module <repo>\WindowsHardening\WindowsHardening.psd1` straight from that folder. The module finds `GPO-Core.zip` and `GPO-Additional.zip` at the repo root beside it, wherever the repo lives (tested). Running `loader.ps1` installs the module elsewhere and loses that location, so set `CCDC_REPO_ROOT` in that case.
 - Offline checklist: copy the whole repo to the host, set `CCDC_REPO_ROOT` if it is not beside the script, and still pass `-LgpoPath` (LGPO is never bundled).
 
 ## Functions
@@ -519,28 +520,21 @@ Consolidated firewall configuration. It always creates a high-priority
 is automatic based on detection.
 
 ```powershell
-# Interactive (prompts for ports, confirmation)
+# Baseline rules, no extra ports
 Set-FirewallConfiguration
 
-# Non-interactive: allow explicit ports (no prompts)
-Set-FirewallConfiguration -FirewallPorts 80,443
+# Allow explicit extra ports
+Set-FirewallConfiguration -AdditionalPorts 80,443
 
 # Keep WinRM (5985/5986) open so applying over WinRM does not lock you out
-Set-FirewallConfiguration -FirewallPorts 80,443 -ManagementPorts 5985,5986
+Set-FirewallConfiguration -AdditionalPorts 80,443 -ManagementPorts 5985,5986
 
-# Keep the defaults (AD ports on a DC) and add a database + web port on top
-Set-FirewallConfiguration -NonInteractive -AdditionalPorts 1433,8080
-
-# Keep the defaults, then pick extra ports from a list (or type any port)
-Set-FirewallConfiguration -Prompt
+# Add a database + web port on top of the baseline (the AD baseline is allowed on a DC)
+Set-FirewallConfiguration -AdditionalPorts 1433,8080
 ```
 
-Re-running does not duplicate rules: an existing `Allow <Protocol> <Port>` rule is
-re-enabled instead. Any enabled inbound Block rule covering an allowed port is
+Any enabled inbound Block rule covering an allowed port is
 reported, since Block rules override Allow rules.
-
-> `-NonInteractive` (never prompt; AD ports on a DC, Deny All only otherwise)
-> is what `Invoke-WindowsHardening` uses.
 
 ### `Set-ZuluPassword`
 
@@ -597,7 +591,7 @@ Commonly used parameters and their short aliases:
 | `-SkipPasswordChange` | `-sp` | `Invoke-WindowsHardening`; `Invoke-DomainHardening` |
 | `-SkipAdminUserRemoval` | — | `Invoke-DomainHardening` |
 | `-SkipFirewall` | — | `Invoke-WindowsHardening` |
-| `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Set-FirewallConfiguration` |
+| `-FirewallPorts` | `-f` | `Invoke-WindowsHardening`, `Invoke-LocalHardening` |
 | `-AdditionalPorts` | `-ap` | `Invoke-WindowsHardening` |
 | `-ManagementPorts` | - | `Invoke-WindowsHardening`, `Invoke-LocalHardening` |
 | `-FirewallProfiles` | - | `Invoke-WindowsHardening`, `Invoke-LocalHardening`: service profiles to allow inbound (Web, Mail, DNS, FTP, SMB, MSSQL, MySQL, PostgreSQL, SNMP, Ping; `Data/FirewallProfiles.psd1`). Asked at the firewall step when omitted; none with `-NoPrompt`. The baseline is always allowed. |
@@ -655,14 +649,14 @@ The tables include user-facing parameters; internal plumbing parameters are omit
 
 | Parameter | Type | Description |
 |---|---|---|
-| `-FirewallPorts` | int[] | Ports to allow |
-| `-AdditionalPorts` | int[] | Extra ports allowed on top of whichever set was chosen |
-| `-Prompt` | switch | Keep the defaults (or `-FirewallPorts`), then ask for extra ports; works with `-NonInteractive` |
-| `-NonInteractive` | switch | Never prompt (used by `Invoke-WindowsHardening`) |
+| `-AdditionalPorts` | int[] | Extra ports allowed on top of the baseline |
+| `-OutboundPorts` | int[] | Extra outbound ports |
+| `-SplunkAddress` | string | Splunk server address |
+| `-FirewallProfiles` | string[] | Profiles to configure |
+| `-IncludeOptionalPorts` | switch | Also allow the optional baseline ports |
 | `-ManagementPorts` | int[] | Remote-management ports to keep open (22 SSH, 3389 RDP, 5985/5986 WinRM) |
 
-> There is **no** `-Force` parameter on `Set-FirewallConfiguration`. Prompting is
-> suppressed by providing `-FirewallPorts`.
+> `Set-FirewallConfiguration` never prompts and has no `-Force` parameter.
 
 ---
 

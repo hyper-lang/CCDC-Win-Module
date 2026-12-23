@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 
 # WindowsHardening Module Loader
-# Dot-sources Public/**/*.ps1 then Dev/*.ps1 (sorted alphabetically)
+# Dot-sources Private/**/*.ps1, then Public/**/*.ps1, then Dev/*.ps1 (each sorted)
 # Caches machine OS information at import; per-run state is created by callers.
 
 # Bundled data files, including the gpo-v1 draft archive.
@@ -67,7 +67,7 @@ function Resolve-HardeningState {
     return New-HardeningRunState
 }
 
-# Dot-source Public functions (recursing into subfolders).
+# Dot-source Private (internal) functions first, then Public (recursing into subfolders).
 $privatePath = Join-Path $PSScriptRoot 'Private'
 if (Test-Path $privatePath) {
     Get-ChildItem -Path $privatePath -Filter '*.ps1' -Recurse -ErrorAction SilentlyContinue |

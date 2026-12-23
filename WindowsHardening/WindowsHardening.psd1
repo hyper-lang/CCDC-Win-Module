@@ -23,17 +23,8 @@
 
         # -- Public/GPO/Domain/ -----------------------------------------------------
         'Backup-DomainGpos'
-        'Link-DcAllowAdGpo'
-        'Link-DomainFirewallGpo'
-        'Link-DomainSplunkOutboundGpo'
-        'Link-DomainGpoUpdateInterval'
-        'Link-DomainCommonBaselineGpo'
-        'Link-DomainUserRightsGpo'
         'Link-DomainAdvancedAuditGpos'
-        'Link-DomainAsrGpo'
-        'Link-ServerRoleGpo'
         'Link-ServerServiceGpo'
-        'Link-WebBrowsingGpo'
         'Add-DomainFirewallPortRule'
         'Remove-DomainFirewallPortRule'
 
