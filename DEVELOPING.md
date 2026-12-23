@@ -322,7 +322,7 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
     ├── Set-AdministratorPassword / Remove-AdminUsers / Set-ZuluPassword / VSS   shared steps
     ├── Set-FirewallConfiguration -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first when chosen, no lockout proof, outbound Block + allows, local rules ignored
     │   (-ManagementPorts defaults to none: SSH 22, RDP 3389 and WinRM 5985/5986 are each a prompt/parameter choice with their own rule; none is forced open)
-    ├── profile + remote-access prompt (031a, 057)   ONE list at Local 4/11, after backup/VSS (Read-FirewallProfileChoice; SSH, RDP and WinRM are ordinary entries of the profile list; profiles are
+    ├── profile + remote-access prompt (031a, 057)   ONE list at Local 4/9, after backup/VSS (Read-FirewallProfileChoice; SSH, RDP and WinRM are ordinary entries of the profile list; profiles are
     │                                 handed on to Set-FirewallConfiguration, which then asks the additional ports): selection and the backup use a SUPERSET selection
     │                                 (RDP+WinRM close-down gates added); the answer narrows the selection before the firewall and import
     ├── Import-LocalPolicy              catalog rendered in memory, one LGPO import per channel
@@ -413,9 +413,9 @@ the two entry points call them directly:
 
 ```powershell
 if (-not $SkipPasswordChange) {
-    Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/11'
+    Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9'
 } else {
-    Write-Status -Level Skip -Tag 'Local 3/11' "SKIPPED - password rotation (-SkipPasswordChange)" `
+    Write-Status -Level Skip -Tag 'Local 3/9' "SKIPPED - password rotation (-SkipPasswordChange)" `
         -LogMessage "Invoke-LocalHardening: password rotation skipped" -State $State
 }
 ```
@@ -443,7 +443,7 @@ if (-not $SkipPasswordChange) {
    `-ManagementPorts`). `-NoPrompt` makes firewall configuration use supplied/default ports;
    required password and Splunk prompts still occur unless their values or skip switches are supplied.
 5. Shows the summary with `Show-OperationSummary`, appends this run's new
-   `$global:Error` entries to `Desktop\hard.txt`, and prints the overall result.
+   `$global:Error` entries to `Desktop\errors.txt`, and prints the overall result.
 
 **Prompts in a full run.** The Administrator password is prompted first unless a
 `-SaltPhrase` is supplied. Zulu then prompts for its seed if needed; Splunk prompts for its

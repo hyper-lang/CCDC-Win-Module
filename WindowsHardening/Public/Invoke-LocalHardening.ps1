@@ -14,11 +14,11 @@
 #      Set-FirewallConfiguration gets the one-shot firewall export as -BackupPath.
 #      It writes the firewall to the LOCAL GPO store like the domain GPO.
 #      Import-LocalPolicy gets the capture token. There is no readback step in production.
-#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/11); it only
+#      The remote-access prompt (when it fires) is asked at the firewall step (Local 4/9); it only
 #      chooses which firewall allows stay and never changes the policy selection.
 #   Domain-only work (AD/OU, Backup-GPO, GPO linking) is never called. Remove-RemoteManagement no longer exists
 #   (removed in task 039), so SSH, RDP and WinRM stay as they are. Its two always-on parts that were kept
-#   (Remote Registry off, Telnet client removed) are Disable-LegacyRemoteTools at Local 7/11 (task 059). NetBIOS is no longer
+#   (Remote Registry off, Telnet client removed) are Disable-LegacyRemoteTools at Local 7/9 (task 059). NetBIOS is no longer
 #   switched off per adapter (task 085); only the NameResolution catalog entry NodeType = 2 applies.
 
 function Invoke-LocalHardening {
@@ -30,7 +30,7 @@ function Invoke-LocalHardening {
         before any change, then runs the shared account steps, the firewall (SSH 22, RDP 3389 and WinRM
         5985/5986 are separate choices; none is forced open), and the LGPO bulk import. When the run is interactive (a console is
         available) and the operator has not already given -ManagementPorts, -AccessRestriction or -FirewallPorts,
-        it asks at the firewall step (Local 4/11) which remote access the box needs (SSH, RDP, WinRM; Enter or None
+        it asks at the firewall step (Local 4/9) which remote access the box needs (SSH, RDP, WinRM; Enter or None
         closes all of them, with a warning that closing a channel cuts off anyone connected over it) and applies
         exactly that: only the chosen ports stay open. The local path never disables or reconfigures RDP,
         WinRM or sshd itself; the choice only decides which firewall allows stay. With -NoPrompt, or with no console to answer, nothing remote stays open unless
@@ -134,7 +134,7 @@ function Invoke-LocalHardening {
     # Startup refreshes OS facts; confirm the role again with them.
     Assert-LocalHardeningAllowed -State $State
     # ---- remote-access prompt eligibility (task 031a): decided here, asked at the firewall step ----
-    # The prompt is asked at the firewall step (Local 4/11), where the operator expects it. It only
+    # The prompt is asked at the firewall step (Local 4/9), where the operator expects it. It only
     # chooses which remote-access firewall allows stay; it never changes the policy selection.
     # The prompt fires only with a real console to answer it. Under -NoPrompt, or when input is not an
     # interactive console (remote SSH, WinRM, scheduled task), it never waits: Read-Host would block
@@ -202,17 +202,17 @@ function Invoke-LocalHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 1/11'
+        Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 1/9'
     }
-    # Admin cleanup deliberately runs BEFORE the CCDC users are created (Local 10/11): on a first run ccdcuser1 does not
+    # Admin cleanup deliberately runs BEFORE the CCDC users are created (Local 9/9): on a first run ccdcuser1 does not
     # exist yet, so Remove-AdminUsers' exemption of 'Administrator' and 'ccdcuser1' only matters on a RE-RUN, where it
     # keeps the previous run's ccdcuser1 from being stripped out of Administrators.
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
-        Remove-AdminUsers -State $State -StepLabel 'Local 2/11'
+        Remove-AdminUsers -State $State -StepLabel 'Local 2/9'
     }
-    if (-not $SkipPasswordChange) { Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/11' }
+    if (-not $SkipPasswordChange) { Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 3/9' }
     if ($SkipVss) {
         Write-Status -Level Skip 'VSS snapshot skipped (-SkipVss)' -State $State
     } else {
@@ -232,7 +232,7 @@ function Invoke-LocalHardening {
         Write-Status -Level Skip 'Remote-access prompt skipped (no interactive console); no remote-access port stays open unless -ManagementPorts names it (22 = SSH, 3389 = RDP, 5985/5986 = WinRM).' -State $State
     }
     if ($promptWillFire) {
-        Write-Banner 'Local 4/11 - firewall profiles and remote access' -Style Inline -Log -State $State
+        Write-Banner 'Local 4/9 - firewall profiles and remote access' -Style Inline -Log -State $State
         try {
             Write-FirewallBaselineNotice -State $State -SplunkAddress $SplunkAddress
             $answer = Read-FirewallProfileChoice -State $State -IncludeOptionalPorts:$IncludeOptionalPorts
@@ -266,7 +266,7 @@ function Invoke-LocalHardening {
             AdditionalPorts = $extraPorts
             BackupPath      = (Join-Path $capture.Path 'firewall.wfw')
             State           = $State
-            StepLabel       = 'Local 4/11'
+            StepLabel       = 'Local 4/9'
         }
         if ($PSBoundParameters.ContainsKey('ManagementPorts') -or $promptSetManagementPorts) { $firewallArgs.ManagementPorts = $ManagementPorts }
         if ($OutboundPorts) { $firewallArgs.OutboundPorts = $OutboundPorts }
@@ -293,7 +293,7 @@ function Invoke-LocalHardening {
     if (-not $policyWillRun) {
         Write-Status -Level Skip 'No local policy entries selected (sections, channels or OS support); bulk import skipped' -State $State
     } else {
-        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/11' -OperationName 'Import Local Policy' -ScriptBlock {
+        Invoke-HardeningOperation -State $State -StepLabel 'Local 5/9' -OperationName 'Import Local Policy' -ScriptBlock {
             $importArgs = @{ Selection = $selection; Capture = $capture; LgpoPath = $lgpo; Channel = $channels }
             $logImport = {
                 param($Records)
@@ -323,7 +323,7 @@ function Invoke-LocalHardening {
     # section). Enable-Defender defaults to -Mode Audit and stands down when another AV is
     # active; a skip or failure is logged and never stops the run.
     try {
-        $State.NextStepLabel = 'Local 6/11'
+        $State.NextStepLabel = 'Local 6/9'
         Enable-Defender -State $State
     } catch {
         Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
@@ -333,7 +333,7 @@ function Invoke-LocalHardening {
     # Remove-RemoteManagement step. Failure is reported and the run continues. The Remote Registry part follows the
     # CommonBaseline section (that section carries the Start=4 catalog entry); SSH, RDP and WinRM are untouched.
     try {
-        Disable-LegacyRemoteTools -SkipRemoteRegistry:(@($selection.SelectedIds) -notcontains 'CommonBaseline') -State $State -StepLabel 'Local 7/11'
+        Disable-LegacyRemoteTools -SkipRemoteRegistry:(@($selection.SelectedIds) -notcontains 'CommonBaseline') -State $State -StepLabel 'Local 7/9'
     } catch {
         Write-Status -Level Warning "Disable-LegacyRemoteTools did not complete ($($_.Exception.Message)); continuing." -State $State
     }
@@ -351,10 +351,10 @@ function Invoke-LocalHardening {
         if ([string]::IsNullOrEmpty($SplunkIP)) {
             Write-Status -Level Skip 'Splunk configuration skipped (no address)' -State $State
         } else {
-            Install-Splunk -IP $SplunkIP -State $State -StepLabel 'Local 9/11'
+            Install-Splunk -IP $SplunkIP -State $State -StepLabel 'Local 8/9'
         }
     }
-    if (-not $SkipPasswordChange) { Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 10/11' }
+    if (-not $SkipPasswordChange) { Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State -StepLabel 'Local 9/9' }
 
     if ($capture) {
         Write-Status -Level Warning "No automatic restore exists. Pre-run backup: $($capture.Path) (see Restore-LocalHardeningSection)." -State $State

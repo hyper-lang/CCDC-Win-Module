@@ -36,10 +36,6 @@ function Link-DomainAsrGpo {
             throw "ASR GPO backup folder not found: '$backupRoot'. Pass an existing ASR backup folder to -AsrBackupPath."
         }
         Assert-CcdcDraftBackups -BackupRoot $backupRoot -RequiredNames @($mainName) -PackageLabel "ASR GPO backup at '$backupRoot'"
-        $target = Get-CcdcDomainRootDn
-
-        Import-CcdcGpo -Name $mainName -BackupRoot $backupRoot | Out-Null
-        Add-CcdcGpoLink -Name $mainName -Target $target -Enforced
-        Write-Status -Level Success "Imported and linked '$mainName' at the domain root (enforced)" -State $State
+        Invoke-CcdcGpoLinkOperation -Name $mainName -BackupRoot $backupRoot -Enforced -State $State
     }
 }

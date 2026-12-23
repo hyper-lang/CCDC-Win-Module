@@ -13,7 +13,7 @@ function Complete-HardeningRun {
     $newErrorCount = $global:Error.Count - $State.ErrorCountAtStart
     if ($newErrorCount -gt 0) {
         try {
-            $errorFile = "$env:USERPROFILE\Desktop\hard.txt"
+            $errorFile = "$env:USERPROFILE\Desktop\errors.txt"
             $global:Error[0..($newErrorCount - 1)] | Out-File $errorFile -Append -Encoding utf8
             Write-Status "Errors written to $errorFile" -LogOnly -State $State
         } catch {

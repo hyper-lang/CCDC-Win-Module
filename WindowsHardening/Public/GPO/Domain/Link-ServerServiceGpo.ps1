@@ -5,6 +5,10 @@ function Link-ServerServiceGpo {
     .DESCRIPTION
         Imports the role's GPO from the gpo-v1 draft package, applies only domain-specific
         access values, links it at the domain root, and filters it to the selected computers.
+        Web and Mail are firewall-only roles in the same table (no extra edits). The Web draft
+        has HTTP.sys-scoped TCP rules on 80/443 plus automatic startup for IIS services; W3SVC
+        has SID type NONE, so the firewall cannot match it by service SID. Mail rules stay
+        product-specific because Windows has no universal mail service identity.
         MSSQL, SQL Browser, RDP, SNMP, and AD CS use service-scoped rules for all local ports and
         protocols when Windows Firewall can identify the service. IIS FTP uses TCP 21,
         its passive data range, and active-mode TCP 20 because the FTPSVC-scoped rules
@@ -34,15 +38,20 @@ function Link-ServerServiceGpo {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory=$true)][ValidateSet('Database', 'SQLBrowser', 'WinRM', 'SSH', 'LinuxSSH', 'RDP', 'FTP', 'SMB', 'Ping', 'SNMP', 'ADCS', 'XAMPP', 'MySQLMariaDB')][string]$Role,
+        [Parameter(Mandatory=$true)][ValidateSet('Web', 'Mail', 'Database', 'SQLBrowser', 'WinRM', 'SSH', 'LinuxSSH', 'RDP', 'FTP', 'SMB', 'Ping', 'SNMP', 'ADCS', 'XAMPP', 'MySQLMariaDB')][string]$Role,
         [Parameter(Mandatory=$true)][string[]]$ComputerName,
-        [object]$State = $null
+        [object]$State = $null,
+        [string]$StepLabel
     )
     if (-not $State) { $State = Resolve-HardeningState -State $State }
 
     if (-not $ComputerName -or $ComputerName.Count -eq 0) { return }
-    $operationName = if ($Role -eq 'WinRM') { 'Link WinRM Management GPO' } else { "Link $Role Access GPO" }
-    Invoke-HardeningOperation -State $State -OperationName $operationName -TargetComputerName $ComputerName -ScriptBlock {
+    $operationName = switch ($Role) {
+        'WinRM' { 'Link WinRM Management GPO' }
+        { $_ -in 'Web', 'Mail' } { "Link $Role Server GPO" }
+        default { "Link $Role Access GPO" }
+    }
+    Invoke-HardeningOperation -State $State -StepLabel $StepLabel -OperationName $operationName -TargetComputerName $ComputerName -ScriptBlock {
         Add-CcdcServiceRoleGpo -Role $Role -ComputerName $ComputerName -State $State
         if ($Role -eq 'FTP') {
                 Write-Status -Level Warning "IIS FTP passive data is configured for TCP 50000-50100. Confirm any external firewall/NAT forwards this range to the FTP server. For FileZilla or another FTP server, add its configured passive range: Add-DomainFirewallPortRule -Name <name> -ComputerName <server> -Port '<low>-<high>'" `

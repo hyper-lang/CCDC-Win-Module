@@ -8,14 +8,11 @@ function Link-DcAllowAdGpo {
     Invoke-HardeningOperation -State $State -OperationName 'Link Domain Controller Baseline' -ScriptBlock {
         $baselineName = 'CCDC Domain Controller Baseline'
         # Static LDAP settings, Kerberos rules, and DFSR rules are carried by the draft.
-        $gpo = Import-CcdcGpo -Name 'DC Allow AD' -BackupRoot $BackupRoot -TargetName $baselineName
         # Enumerate every DC, link to each parent OU, and security-filter to the built-in
         # Domain Controllers group. This also protects non-DC computers if a DC shares an OU.
         $targets = Get-CcdcDomainControllersOu
-        foreach ($target in $targets) {
-            Add-CcdcGpoLink -Name $baselineName -Target $target `
-                -SecurityFilterGroup @('Domain Controllers') -Enforced
-        }
+        Invoke-CcdcGpoLinkOperation -Name 'DC Allow AD' -BackupRoot $BackupRoot -TargetName $baselineName `
+            -Target $targets -SecurityFilterGroup @('Domain Controllers') -Enforced -State $State
 
         # Retire links left by earlier runs of the separate firewall-only GPO after the
         # merged baseline is in place. The pre-hardening GPO backup preserves the old GPO.

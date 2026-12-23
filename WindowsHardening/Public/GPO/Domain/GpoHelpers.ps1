@@ -521,21 +521,44 @@ function Add-CcdcGpoLink {
 }
 
 function Invoke-CcdcGpoLinkOperation {
+    <#
+    .SYNOPSIS
+        Shared linker: imports a draft backup and links it to a target.
+    .DESCRIPTION
+        Target is the domain root (default), the parent OU of every domain controller
+        (-Scope DomainControllersOu), or explicit DNs (-Target). Role scoping is the security
+        filter: -SecurityFilter takes computer accounts, -SecurityFilterGroup takes groups.
+        -Enforced enforces the link. -TargetName imports under a different GPO name.
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][string]$Name,
         [Parameter(Mandatory=$true)][string]$BackupRoot,
-        [Parameter(Mandatory=$true)][string]$Target,
+        [string[]]$Target,
+        [ValidateSet('DomainRoot', 'DomainControllersOu')][string]$Scope = 'DomainRoot',
+        [string]$TargetName,
         [string[]]$SecurityFilter,
         [string[]]$SecurityFilterGroup,
         [switch]$Enforced,
+        [switch]$PassThru,
         [object]$State = $null
     )
 
-    $gpo = Import-CcdcGpo -Name $Name -BackupRoot $BackupRoot
-    Add-CcdcGpoLink -Name $gpo.DisplayName -Target $Target -SecurityFilter $SecurityFilter `
-        -SecurityFilterGroup $SecurityFilterGroup -Enforced:$Enforced
-    Write-Status -Level Success "Imported '$Name' and linked it to $Target" -LogMessage "Imported GPO '$Name' and linked to '$Target'" -State $State
+    $importArgs = @{ Name = $Name; BackupRoot = $BackupRoot }
+    if ($TargetName) { $importArgs.TargetName = $TargetName }
+    $gpo = Import-CcdcGpo @importArgs
+    $targets = if ($Target) { @($Target) }
+        elseif ($Scope -eq 'DomainControllersOu') { @(Get-CcdcDomainControllersOu) }
+        else { @(Get-CcdcDomainRootDn) }
+    foreach ($linkTarget in $targets) {
+        Add-CcdcGpoLink -Name $gpo.DisplayName -Target $linkTarget -SecurityFilter $SecurityFilter `
+            -SecurityFilterGroup $SecurityFilterGroup -Enforced:$Enforced
+    }
+    $filterText = @(@($SecurityFilter) + @($SecurityFilterGroup) | Where-Object { $_ })
+    $suffix = $(if ($Enforced) { ', enforced' } else { '' }) + $(if ($filterText) { ", filtered to $($filterText -join ', ')" } else { '' })
+    Write-Status -Level Success "Imported '$($gpo.DisplayName)' and linked it to $($targets -join '; ')$suffix" `
+        -LogMessage "Imported GPO '$Name' as '$($gpo.DisplayName)' and linked to '$($targets -join "'; '")'$suffix" -State $State
+    if ($PassThru) { $gpo }
 }
 
 function Get-CcdcDomainRootDn {
@@ -693,41 +716,12 @@ function Remove-CcdcGpoFirewallRuleRegistry {
     Remove-GPRegistryValue -Name $GpoName @target -Key $script:CcdcFirewallRulesKey -ValueName $RuleName -ErrorAction Stop | Out-Null
 }
 
-function Remove-CcdcBroadWebEgress {
-    [CmdletBinding()]
-    param()
-
-    $gpoName = 'Domain Allow AD + Core + Default Block'
-    if (-not (Get-GPO -Name $gpoName -ErrorAction Ignore)) { return }
-    $policyStore = "$((Get-ADDomain -ErrorAction Stop).DNSRoot)\$gpoName"
-    foreach ($rule in @(Get-NetFirewallRule -PolicyStore $policyStore -DisplayName 'web outbound' -ErrorAction Ignore)) {
-        Remove-NetFirewallRule -PolicyStore $policyStore -Name $rule.Name -ErrorAction Stop
-    }
-}
-
-function Resolve-CcdcFirewallRemoteAddress {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$HostNameOrAddress)
-
-    $parsedAddress = $null
-    if ([System.Net.IPAddress]::TryParse($HostNameOrAddress, [ref]$parsedAddress)) {
-        return $parsedAddress.ToString()
-    }
-
-    try {
-        $resolved = @([System.Net.Dns]::GetHostAddresses($HostNameOrAddress) |
-            ForEach-Object { $_.ToString() } | Sort-Object -Unique)
-    } catch {
-        throw "Could not resolve '$HostNameOrAddress' to firewall remote-address entries: $($_.Exception.Message)"
-    }
-    if ($resolved.Count -eq 0) { throw "No IP addresses resolved for '$HostNameOrAddress'." }
-    return $resolved
-}
-
 # Service-role GPOs are imported from the draft package. Only domain-specific edits
 # remain here; static service, registry, security-template, and firewall settings live
 # in the corresponding backup.
 $script:CcdcServiceRoles = @{
+    Web = @{ GpoName = 'Web Servers Firewall Policy' }
+    Mail = @{ GpoName = 'Mail Servers Firewall Policy' }
     Database = @{ GpoName = 'CCDC MSSQL Access' }
     SQLBrowser = @{ GpoName = 'CCDC SQL Browser Access' }
     WinRM = @{ GpoName = 'CCDC Preserve WinRM' }
@@ -754,6 +748,7 @@ $script:CcdcServiceRoles = @{
 }
 
 $script:CcdcServiceRoleDraftNames = @{
+    Web = 'CCDC v1 Web Firewall Role'; Mail = 'CCDC v1 Mail Firewall Role'
     Database = 'CCDC v1 MSSQL Role'; SQLBrowser = 'CCDC v1 SQL Browser Access'
     WinRM = 'CCDC v1 WinRM Access'; SSH = 'CCDC v1 SSH Access'
     LinuxSSH = 'CCDC v1 Linux SSH Logon'; RDP = 'CCDC v1 RDP Access'

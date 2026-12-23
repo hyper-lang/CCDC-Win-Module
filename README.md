@@ -108,7 +108,7 @@ requires network access unless an explicit local package is supplied. Output goe
 to the log directory (`-LogPath`, default
 `C:\Windows\Logs\Hardening`): the run log, a firewall backup per run (`fwback_<timestamp>.wfw`),
 and Zulu's `zulu.log` / `users_zulu.csv`. Errors from a `Invoke-WindowsHardening`
-run are also appended to `Desktop\hard.txt`.
+run are also appended to `Desktop\errors.txt`.
 
 OS and AD status (version, domain controller or not, domain membership) is
 detected once, when the module is imported, and cached for the run: each run
@@ -144,7 +144,7 @@ The active Core or full draft package supplies the standard policies and both AS
 
 #### Attack Surface Reduction (ASR)
 
-`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/19`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Domain Common Baseline (which carries the Defender policy values), at `Domain 12/19`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
+`Invoke-DomainHardening` always creates and links `CCDC v1 User Rights` (SeDebugPrivilege = Administrators only, domain root, enforced) at `Domain 10/18`; there is no skip switch. It also applies the domain ASR GPO by default immediately after the Domain Common Baseline (which carries the Defender policy values), at `Domain 12/18`. Use `-SkipAsr` to skip the ASR operation; it does not unlink an existing policy. `-AsrBackupPath` selects an alternate folder of Windows-exported backups. Defender prerequisites use check-and-warn: the local DC is inspected and gaps are reported, and member servers are not checked remotely. Right after the Defender Baseline GPO link step, the run also calls `Enable-Defender` (default `-Mode Audit`) on the DC as a best-effort step: it stands down when another antivirus is active, fails safe when no antivirus is registered, and a skip or failure never stops the run.
 
 
 Prerequisite inspection runs only on the DC executing the command. On each member server, inspect its own Defender state and platform version with `Get-MpComputerStatus`; domain GPO delivery does not establish that the local platform can enforce every rule. `Enable-Defender` runs only on the DC (best-effort, after the Defender Baseline GPO link step); it never configures member servers.
@@ -170,8 +170,8 @@ or their OS attribute is blank. The Linux SSH GPO sets the Remote Interactive lo
 for Domain Users and Domain Admins. SSSD can map that right to SSH access when the Linux
 host uses the AD provider with GPO access control enabled in enforcing mode; the GPO does
 not configure sshd or the Linux firewall. The script then asks for the
-Splunk address; that value scopes the backup's outbound TCP 9997 and 8000 rules to the
-specified indexer for domain computers and domain controllers. Select multiple computer
+Splunk address (used for the Splunk install); the Splunk outbound GPO allows outbound TCP 9997 and 8000
+to any address for domain computers and domain controllers. Select multiple computer
 entries by entering
 their numbers separated by commas (for example `1,3`), or pass arrays through
 `-RoleServers`, such as `@{ Database = @('DB01','DB02') }`. Use `-SplunkIP` to supply
@@ -321,7 +321,7 @@ Restore-LocalHardeningSection -BackupPath $backupFolder -Section SmbAccess -Fire
   run does not prove SSH/RDP/WinRM reachability and does not refuse because a block rule exists (the operator is assumed to be skilled; the profile prompt prints a warning that unchosen remote access is closed). A domain GPO that disables local rule merging overrides these local rules; add rules for such a host in the domain GPO (`Add-DomainFirewallPortRule`). Because local rules are now ignored, older `Allow TCP <n>` local rules stop
   applying (they are neither removed nor migrated).
   Remote-access choice (task 031): SSH (TCP 22), RDP (3389) and WinRM (5985/5986) are three separate choices, each with its own rule, and none is
-  forced open: by default none stays open. When run interactively, `Invoke-LocalHardening` asks at the firewall step (Local 4/11, after the backup)
+  forced open: by default none stays open. When run interactively, `Invoke-LocalHardening` asks at the firewall step (Local 4/9, after the backup)
   ONE question: the service profiles and SSH, RDP and WinRM are entries in the same list (remote access is not asked separately; Enter picks
   nothing and closes all remote access). The prompt first says that you will next be asked whether to open any additional ports, and that closing a
   channel cuts off anyone connected over it, including SSH. The additional-ports question follows straight after the selection. Only the chosen ports stay open; RDP, WinRM and sshd themselves are not touched. `-ManagementPorts` drives the same choice by parameter (default: none; `22` = SSH, `3389` = RDP,
@@ -413,7 +413,7 @@ SMB baseline, and auditing is delivered by the domain audit GPOs.
 
 Runs inside `Invoke-LocalHardening` (task 059) and can be called alone.
 
-- **`Disable-LegacyRemoteTools`** (`Local 7/11`): stops the Remote Registry service and sets it to Disabled, and removes the Telnet client
+- **`Disable-LegacyRemoteTools`** (`Local 7/9`): stops the Remote Registry service and sets it to Disabled, and removes the Telnet client
   (Windows feature `Telnet-Client` on Server, optional feature `TelnetClient` on Windows 10/11) without a restart. A failure in either
   part fails the step. `-SkipRemoteRegistry` / `-SkipTelnet` leave one alone (the local run skips Remote Registry when the
   `CommonBaseline` section is not selected). The Remote Registry `Start=4` value is also the catalog entry

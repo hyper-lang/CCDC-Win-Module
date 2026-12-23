@@ -159,9 +159,9 @@ function Invoke-DomainHardening {
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'Administrator password change, Zulu rotation, and CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $State.NextStepLabel = 'Domain 1/19'
+        $State.NextStepLabel = 'Domain 1/18'
         Set-AdministratorPassword -SaltPhrase $SaltPhrase -State $State
-        $State.NextStepLabel = 'Domain 2/19'
+        $State.NextStepLabel = 'Domain 2/18'
         Set-ZuluPassword -SaltPhrase $SaltPhrase -State $State
     }
 
@@ -187,20 +187,20 @@ function Invoke-DomainHardening {
     if ($SkipAdminUserRemoval) {
         Write-Status -Level Skip 'Administrator-group membership cleanup skipped (-SkipAdminUserRemoval)' -State $State
     } else {
-        $State.NextStepLabel = 'Domain 3/19'
-        Remove-AdminUsers -State $State -StepLabel 'Domain 3/19'
+        $State.NextStepLabel = 'Domain 3/18'
+        Remove-AdminUsers -State $State -StepLabel 'Domain 3/18'
     }
 
     Write-Banner 'Pre-linking VSS snapshot' -Style Inline -Log -State $State
     $null = New-HardeningVssSnapshot -State $State
 
     $roleDefinitions = @(
-        @{ Role = 'Database'; Label = 'MSSQL database'; Step = 'Domain 14/19' }
-        @{ Role = 'Web';      Label = 'Web server'; Step = 'Domain 14/19' }
-        @{ Role = 'WinRM';    Label = 'WinRM management'; Step = 'Domain 14/19' }
-        @{ Role = 'SSH';      Label = 'SSH'; Step = 'Domain 14/19' }
-        @{ Role = 'RDP';      Label = 'RDP'; Step = 'Domain 14/19' }
-        @{ Role = 'SMB';      Label = 'SMB file sharing'; Step = 'Domain 14/19' }
+        @{ Role = 'Database'; Label = 'MSSQL database'; Step = 'Domain 13/18' }
+        @{ Role = 'Web';      Label = 'Web server'; Step = 'Domain 13/18' }
+        @{ Role = 'WinRM';    Label = 'WinRM management'; Step = 'Domain 13/18' }
+        @{ Role = 'SSH';      Label = 'SSH'; Step = 'Domain 13/18' }
+        @{ Role = 'RDP';      Label = 'RDP'; Step = 'Domain 13/18' }
+        @{ Role = 'SMB';      Label = 'SMB file sharing'; Step = 'Domain 13/18' }
     )
     $selectedCoreRoleServers = @{}
     if ($gpoReady) {
@@ -234,15 +234,15 @@ function Invoke-DomainHardening {
     }
 
     $additionalDefinitions = @(
-        @{ Role = 'LinuxSSH'; Label = 'Linux SSH access (SSSD GPO)'; Step = 'Domain 14/19' }
-        @{ Role = 'Ping'; Label = 'Ping'; Step = 'Domain 14/19' }
-        @{ Role = 'SNMP'; Label = 'SNMP'; Step = 'Domain 14/19' }
-        @{ Role = 'ADCS'; Label = 'AD CS Certificate Authority'; Step = 'Domain 14/19' }
-        @{ Role = 'XAMPP'; Label = 'XAMPP web ports'; Step = 'Domain 14/19' }
-        @{ Role = 'MySQLMariaDB'; Label = 'MySQL/MariaDB ports'; Step = 'Domain 14/19' }
-        @{ Role = 'SQLBrowser'; Label = 'SQL Browser'; Step = 'Domain 14/19' }
-        @{ Role = 'FTP'; Label = 'FTP (IIS FTP service)'; Step = 'Domain 14/19' }
-        @{ Role = 'Mail'; Label = 'Mail'; Step = 'Domain 14/19' }
+        @{ Role = 'LinuxSSH'; Label = 'Linux SSH access (SSSD GPO)'; Step = 'Domain 13/18' }
+        @{ Role = 'Ping'; Label = 'Ping'; Step = 'Domain 13/18' }
+        @{ Role = 'SNMP'; Label = 'SNMP'; Step = 'Domain 13/18' }
+        @{ Role = 'ADCS'; Label = 'AD CS Certificate Authority'; Step = 'Domain 13/18' }
+        @{ Role = 'XAMPP'; Label = 'XAMPP web ports'; Step = 'Domain 13/18' }
+        @{ Role = 'MySQLMariaDB'; Label = 'MySQL/MariaDB ports'; Step = 'Domain 13/18' }
+        @{ Role = 'SQLBrowser'; Label = 'SQL Browser'; Step = 'Domain 13/18' }
+        @{ Role = 'FTP'; Label = 'FTP (IIS FTP service)'; Step = 'Domain 13/18' }
+        @{ Role = 'Mail'; Label = 'Mail'; Step = 'Domain 13/18' }
     )
     $selectedAdditionalRoleServers = @{}
     foreach ($definition in $additionalDefinitions) {
@@ -313,8 +313,8 @@ function Invoke-DomainHardening {
 
     # Links one set of additional roles (Role -> computers) with the same per-role handling for every pass.
     # -Prompted links picks made in the prompt (before the baselines): deferred roles are held back, and the step
-    # label is the baseline-start label because these links now run before Domain 4/19 (-Deferred is the later link of
-    # the held-back roles, labelled Domain 5/19).
+    # label is the baseline-start label because these links now run before Domain 4/18 (-Deferred is the later link of
+    # the held-back roles, labelled Domain 5/18).
     $linkAdditionalRoles = {
         param([hashtable]$Selection, [switch]$Prompted, [switch]$Deferred)
         foreach ($definition in $additionalDefinitions) {
@@ -329,15 +329,11 @@ function Invoke-DomainHardening {
                 Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -State $State
                 continue
             }
-            $State.NextStepLabel = if ($Prompted) { 'Domain 4/19' } elseif ($Deferred) { 'Domain 5/19' } else { $definition.Step }
+            $State.NextStepLabel = if ($Prompted) { 'Domain 4/18' } elseif ($Deferred) { 'Domain 5/18' } else { $definition.Step }
             if ($roleKey -eq 'LinuxSSH') {
                 Write-Status -Level Info 'This GPO supplies the SSH logon right for SSSD. The Linux host must use SSSD AD GPO access control in enforcing mode for it to control SSH access.' -State $State
             }
-            if ($roleKey -eq 'Mail') {
-                Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
-            } else {
-                Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
-            }
+            Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
         }
     }
 
@@ -389,10 +385,10 @@ function Invoke-DomainHardening {
     if ($gpoReady) {
     Write-Banner 'Link domain policies' -Style Inline -Log -State $State
     $script:CcdcFirewallBaselineLinked = $false
-    $State.NextStepLabel = 'Domain 4/19'
+    $State.NextStepLabel = 'Domain 4/18'
     Link-DcAllowAdGpo -BackupRoot $backupRoot -State $State
 
-    $State.NextStepLabel = 'Domain 5/19'
+    $State.NextStepLabel = 'Domain 5/18'
     Link-DomainFirewallGpo -BackupRoot $backupRoot -State $State
 
     # Additional roles that must follow the firewall baseline (AD CS edits that GPO; see $deferredAdditionalRoles).
@@ -403,7 +399,7 @@ function Invoke-DomainHardening {
     # The audit GPOs do not set Windows Defender Firewall state (the domain firewall baseline GPO is its only owner), so audit linking
     # no longer depends on the firewall step. The firewall GPOs are still linked first (unchanged order); a failed firewall step is
     # reported by Link-DomainFirewallGpo itself.
-    $State.NextStepLabel = 'Domain 6/19'
+    $State.NextStepLabel = 'Domain 6/18'
     if ($auditReady) {
         $auditParams = @{
             BackupPath = $domainGpoBackup; DraftPath = $auditDraftPath
@@ -421,35 +417,33 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Advanced auditing GPOs skipped: audit preparation did not complete' -State $State
     }
 
-    $State.NextStepLabel = 'Domain 7/19'
+    $State.NextStepLabel = 'Domain 7/18'
     Link-WebBrowsingGpo -BackupRoot $backupRoot -AllDomainComputers -State $State
 
-    $State.NextStepLabel = 'Domain 8/19'
+    $State.NextStepLabel = 'Domain 8/18'
     Link-DomainGpoUpdateInterval -BackupRoot $backupRoot -State $State
 
-    $State.NextStepLabel = 'Domain 9/19'
+    $State.NextStepLabel = 'Domain 9/18'
     Link-DomainCommonBaselineGpo -BackupRoot $backupRoot -State $State
-    Link-DomainUserRightsGpo -State $State -StepLabel 'Domain 10/19'
+    Link-DomainUserRightsGpo -State $State -StepLabel 'Domain 10/18'
 
     # Best-effort local Defender enable on this DC, attempted only after the Common Baseline GPO link step above (the Common Baseline carries the Defender values).
     # Enable-Defender defaults to -Mode Audit and stands down when another AV is active; a skip or failure is
     # logged and never stops the run.
     try {
-        $State.NextStepLabel = 'Domain 11/19'
+        $State.NextStepLabel = 'Domain 11/18'
         Enable-Defender -State $State
     } catch {
         Write-Status -Level Warning "Enable-Defender did not complete ($($_.Exception.Message)); continuing." -State $State
     }
 
-    # ASR is its own step (Domain 12/19). Advanced auditing is set up above.
+    # ASR is its own step (Domain 12/18). Advanced auditing is set up above.
     if ($SkipAsr) {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
     } else {
         $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
-        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 12/19'
+        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 12/18'
     }
-
-    # (Domain 13/19 is unused: the IPv6 rules now ship inside the CCDC v1 Domain Common Baseline backup, task 062 r2.)
 
     foreach ($definition in $roleDefinitions) {
         $roleKey = $definition.Role
@@ -457,11 +451,7 @@ function Invoke-DomainHardening {
 
         if ($servers.Count -gt 0) {
             $State.NextStepLabel = $definition.Step
-            if ($roleKey -eq 'Web') {
-                Link-ServerRoleGpo -Role $roleKey -ComputerName $servers -BackupRoot $backupRoot -State $State
-            } else {
-                Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
-            }
+            Link-ServerServiceGpo -Role $roleKey -ComputerName $servers -State $State
         } else {
             Write-Status -Level Skip "No $($definition.Label) servers selected; role GPO not linked" -LogMessage "No $($definition.Role) role servers selected" -State $State
         }
@@ -469,7 +459,7 @@ function Invoke-DomainHardening {
 
     & $linkAdditionalRoles $selectedAdditionalRoleServers
 
-    $State.NextStepLabel = 'Domain 15/19'
+    $State.NextStepLabel = 'Domain 14/18'
     foreach ($portRule in $FirewallPortRulesToAdd) {
         Add-DomainFirewallPortRule @portRule -State $State
     }
@@ -480,20 +470,20 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'No additional domain firewall port rules requested' -State $State
     }
 
-    $State.NextStepLabel = 'Domain 16/19'
+    $State.NextStepLabel = 'Domain 15/18'
     if (-not $SkipSplunk -and -not $SplunkIP) {
         $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State
     }
     if ($SkipSplunkOutbound) {
         Write-Status -Level Skip 'Domain Splunk outbound firewall GPO skipped (-SkipSplunkOutbound)' -State $State
     } elseif ($SplunkIP) {
-        Link-DomainSplunkOutboundGpo -BackupRoot $backupRoot -SplunkIP $SplunkIP -State $State
+        Link-DomainSplunkOutboundGpo -BackupRoot $backupRoot -State $State
     } else {
         Write-Status -Level Skip 'No Splunk address supplied; Splunk outbound firewall GPO skipped' -State $State
     }
 
     Write-Banner 'Refresh Group Policy' -Style Inline -Log -State $State
-    $State.NextStepLabel = 'Domain 17/19'
+    $State.NextStepLabel = 'Domain 16/18'
     Invoke-HardeningOperation -State $State -OperationName 'Refresh Group Policy' -ScriptBlock {
         try {
             Invoke-CcdcGpUpdate
@@ -512,14 +502,14 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'Splunk installation skipped (-SkipSplunk)' -State $State
     } else {
         if (-not $SplunkIP) { $SplunkIP = Read-HostAddress -Prompt 'Splunk server IP' -State $State }
-        $State.NextStepLabel = 'Domain 18/19'
+        $State.NextStepLabel = 'Domain 17/18'
         Install-Splunk -IP $SplunkIP -State $State
     }
 
     if ($SkipPasswordChange) {
         Write-Status -Level Skip 'CCDC account creation skipped (-SkipPasswordChange)' -State $State
     } else {
-        $State.NextStepLabel = 'Domain 19/19'
+        $State.NextStepLabel = 'Domain 18/18'
         Create-CCDCUsers -SaltPhrase $SaltPhrase -State $State
     }
 
