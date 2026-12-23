@@ -17,7 +17,6 @@ function Get-CcdcBaseUrl {
 }
 
 $script:CcdcBaseUrl = Get-CcdcBaseUrl
-$script:CcdcLocalPolicyBundleUri = "$script:CcdcBaseUrl/LocalPolicy.zip"
 
 function Write-CcdcArtifactMessage {
     [CmdletBinding()]

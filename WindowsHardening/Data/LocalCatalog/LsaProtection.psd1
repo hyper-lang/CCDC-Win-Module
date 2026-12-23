@@ -2,7 +2,7 @@
     # LSA protection (candidate C10, task 10). Own section because it needs a reboot and has a UEFI-lock caveat, so it can
     # be skipped independently (-SkipSection LsaProtection). Default-on since 2026-12-20 (task 044, user ruling: local
     # hardening enables RunAsPPL like the domain Common Baseline does); it was opt-in before.
-    # Decision: Data = 2 (no UEFI lock). The shipped domain Common Baseline backup ({E1A9FA58-...}, domain-gpo-reference.json)
+    # Decision: Data = 2 (no UEFI lock). The shipped domain Common Baseline backup ({2A60A930-...}, domain-gpo-reference.json)
     # also sets 2, so local and domain agree and deleting the policy undoes it. (The older report
     # gpo-v1/.../Reports/CCDC_v1_Domain_Common_Baseline.xml still shows 1; it predates the re-export and is not the bundled backup.)
     # Microsoft documents value 2 enforcement on Windows 11 22H2+; enforcement on other listed OS families (value 1 is the

@@ -28,10 +28,6 @@
         [string[]]$SkipSection,
         [string[]]$SkipChannel,
         [string[]]$AccessRestriction,
-        [string]$BundlePath,
-        [switch]$DownloadBundle,
-        [string]$BundleUri,
-        [switch]$RenderFromCatalog,
         [switch]$SkipFirewall,
         [switch]$SkipVss,
         [switch]$SkipPasswordChange,
@@ -154,7 +150,7 @@
                 # detects the role, so role-inappropriate arguments are rejected there, before startup.
                 $runArgs = @{}
                 foreach ($name in 'FirewallPorts', 'AdditionalPorts', 'PreserveManagementPort', 'SplunkIP', 'SaltPhrase',
-                    'OptIn', 'SkipSection', 'SkipChannel', 'AccessRestriction', 'BundlePath', 'DownloadBundle', 'BundleUri', 'RenderFromCatalog', 'SkipFirewall', 'SkipVss',
+                    'OptIn', 'SkipSection', 'SkipChannel', 'AccessRestriction', 'SkipFirewall', 'SkipVss',
                     'SkipPasswordChange', 'SkipAdminUserRemoval', 'SkipSplunk', 'NoPrompt') {
                     if (-not $menuBound.ContainsKey($name)) { continue }
                     # An absent or false switch is not forwarded: only operator-supplied settings travel.

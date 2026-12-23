@@ -120,7 +120,7 @@
             )
         }
         # Remote management: ordinary profiles (same list, same selection, same rules). Remote = $true
-        # marks them only for the lockout safety (the SSH-assurance check and the RDP/WinRM close-down
+        # marks them only for the remote-access handling (the RDP/WinRM close-down
         # when not chosen). Never pre-selected; choosing none closes all remote access.
         SSH = @{
             Order = 11; Label = 'Remote access: SSH'; Scored = $false; Remote = $true

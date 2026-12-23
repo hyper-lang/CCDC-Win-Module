@@ -12,9 +12,8 @@
     Parent folder for the WindowsHardening module. Default is the all-users
     Windows PowerShell module directory under Program Files.
 .NOTES
-    The loader installs the module only. The local policy bundle is not fetched here: the first Invoke-LocalHardening
-    run downloads and verifies the bundle itself (-DownloadBundle is the default; -BundleUri, -BundlePath
-    and -RenderFromCatalog override it).
+    The loader installs the module only. Invoke-LocalHardening renders the policy catalog itself and needs no
+    other download (except LGPO.exe, which it fetches or takes from -LgpoPath).
 .EXAMPLE
     irm https://raw.githubusercontent.com/hyper-lang/CCDC-Win-Module/main/loader.ps1 | iex
 #>

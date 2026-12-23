@@ -20,7 +20,6 @@
         'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection',
         'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Scan',
         'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet',
-        'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions',
         'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Signature Updates'
     )
     Entries           = @(
@@ -275,29 +274,6 @@
             }
             DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No domain GPO in this repo sets this value, so there is no precedence conflict. On domain members a domain GPO or a non-CCDC policy could still set it and would win over local policy.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
-            Default         = 'Enabled'
-        }
-        @{
-            Id              = 'DefenderBaseline.ExclusionsKeepAutoExclusions'
-            Channel         = 'RegistryPolicy'
-            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions'
-            ValueName       = 'DisableAutoExclusions'
-            Type            = 'REG_DWORD'
-            Data            = 0
-            Effect          = 'Keeps the automatic server-role exclusions on (DisableAutoExclusions=0).'
-            SafetyRationale = 'Default-on with the section (user direction 2026-12-14). Keeping the built-in role exclusions protects scored-service performance and avoids Defender scanning database and log paths. Mirrors the domain value.'
-            BreakageRisk    = @{ Level = 'Low'; Text = 'None expected; this is the Defender default.' }
-            RequiresReboot  = @{ Value = $false; Note = 'Not forced. Defender reads policy on the next policy refresh; hardening never reboots the machine.' }
-            OsSupport       = @{
-                Win10      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
-                Win11      = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
-                Server2016 = @{ Status = 'Supported'; Note = 'Honored by the inbox Defender policy.' }
-                Server2019 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
-                Server2022 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
-                Server2025 = @{ Status = 'Supported'; Note = 'Honored by Defender policy.' }
-            }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Defender Baseline'); Interaction = 'CCDC v1 Defender Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         }
         @{

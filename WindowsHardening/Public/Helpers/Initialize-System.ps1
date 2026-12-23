@@ -57,7 +57,6 @@ function Initialize-System {
         }
 
         Start-HardeningLog -LogPath $LogPath -State $State
-        Reset-OperationStatus -State $State
         Initialize-Context -State $State
 
         Write-Status -Level Success "Initialization complete" -State $State

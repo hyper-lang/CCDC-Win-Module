@@ -17,8 +17,8 @@
     Gate              = 'None'
     DefaultEnabled    = $true
     ApplySemantics    = 'Catalog default: machinery is planned to apply this section unless skipped; the existing module contract has -SkipMimikatz for its shared step. The WDigest value overlaps CCDC v1 Domain Common Baseline. Precedence: on domain members the domain GPO wins over local policy.'
-    Verification      = 'Read-only: LGPO /parse plus registry reads for WDigest UseLogonCredential/Negotiate, Lsa NoLMHash, Workstation EnablePlainTextPassword/EnableSecuritySignature, Windows Update NoAutoRebootWithLoggedOnUsers, and RemoteRegistry Start. Reports NoEvidence where a read cannot run; never mutates and never downloads. Readback proves stored/live values only, not delayed activation or runtime behavior.'
-    BackupKeys        = @('HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters', 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', 'HKLM\SYSTEM\CurrentControlSet\Services\RemoteRegistry')
+    Verification      = 'Read-only: LGPO /parse plus registry reads for WDigest UseLogonCredential/Negotiate, Lsa NoLMHash, Workstation EnablePlainTextPassword/EnableSecuritySignature, and RemoteRegistry Start. Reports NoEvidence where a read cannot run; never mutates and never downloads. Readback proves stored/live values only, not delayed activation or runtime behavior.'
+    BackupKeys        = @('HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters', 'HKLM\SYSTEM\CurrentControlSet\Services\RemoteRegistry')
     Entries           = @(
         @{
             Id              = 'CommonBaseline.WDigestUseLogonCredentialOff'
@@ -136,29 +136,6 @@
             Default         = 'Enabled'
         },
         @{
-            Id              = 'CommonBaseline.NoAutoRebootWithLoggedOnUsers'
-            Channel         = 'RegistryPolicy'
-            Key             = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
-            ValueName       = 'NoAutoRebootWithLoggedOnUsers'
-            Type            = 'REG_DWORD'
-            Data            = 1
-            Effect          = 'Stops Windows Update from automatically restarting the machine while a user is logged on.'
-            SafetyRationale = 'Removes a mid-competition reboot risk. It only changes the automatic restart after updates; updates still install and operators can restart manually.'
-            BreakageRisk    = @{ Level = 'Low'; Text = 'A pending update restart waits for the operator, so patches may stay incomplete until a manual restart.' }
-            RequiresReboot  = @{ Value = $false; Note = 'No reboot, and it prevents one. Hardening never reboots the machine.' }
-            OsSupport       = @{
-                Win10      = @{ Status = 'Supported'; Note = '' }
-                Win11      = @{ Status = 'Supported'; Note = '' }
-                Server2016 = @{ Status = 'Supported'; Note = 'Honored on 2016 (Windows Update Automatic Updates policy).' }
-                Server2019 = @{ Status = 'Supported'; Note = '' }
-                Server2022 = @{ Status = 'Supported'; Note = '' }
-                Server2025 = @{ Status = 'Supported'; Note = '' }
-            }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
-            Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
-            Default         = 'Enabled'
-        },
-        @{
             Id              = 'CommonBaseline.RemoteRegistryDisabled'
             Channel         = 'RegistryPolicy'
             Key             = 'HKLM\SYSTEM\CurrentControlSet\Services\RemoteRegistry'
@@ -177,7 +154,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = '' }
                 Server2025 = @{ Status = 'Supported'; Note = '' }
             }
-            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No CCDC v1 domain GPO sets this value (domain-gpo-reference.json), so nothing overrides it, so no domain GPO wins over this value (precedence is moot). The domain counterpart is pending (task 059 options).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets Remote Registry to Disabled (security template, task 062). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '4' }
             Default         = 'Enabled'
         }    )

@@ -52,8 +52,6 @@ function Invoke-WindowsHardening {
     .PARAMETER ManagementPorts
         Local only. Remote-access ports to keep open: 22 = SSH, 3389 = RDP, 5985/5986 = WinRM (each its own rule).
         Defaults to none (nothing remote stays open); pass e.g. 22,3389,5985,5986 to keep all of them.
-    .PARAMETER FirewallMode
-        Local only. Policy (default) writes the firewall to the local Group Policy store like the domain baseline; Direct is the previous live-firewall behavior.
     .PARAMETER OutboundPorts
         Local only. Extra outbound TCP ports to allow in policy mode (for example 9997 for Splunk).
     .PARAMETER SkipVss
@@ -74,14 +72,6 @@ function Invoke-WindowsHardening {
         Local only. Operator-supplied LGPO.exe.
     .PARAMETER PolicyPath
         Local only. Machine Registry.pol path override (tests and lab).
-    .PARAMETER BundlePath
-        Local only. Pre-rendered policy bundle (LocalPolicy.zip) verified against the catalog before any change and imported from.
-    .PARAMETER DownloadBundle
-        Local only. Pull LocalPolicy.zip (repository URL first, local repo copy as offline fallback). This is the default when no bundle option is given.
-    .PARAMETER BundleUri
-        Local only. Alternate URL for LocalPolicy.zip; implies -DownloadBundle.
-    .PARAMETER RenderFromCatalog
-        Local only. Dev/fallback: render the policy payloads from the catalog on this host instead of importing the bundle.
     .PARAMETER AllowFixtureSections
         Local only. Include Machinery*Stub fixture sections. Never on a real machine.
     .PARAMETER GpoZipPath
@@ -141,7 +131,6 @@ function Invoke-WindowsHardening {
         [string[]]$FirewallProfiles,
         [switch]$IncludeOptionalPorts,
         [int[]]$ManagementPorts = @(),
-        [ValidateSet('Policy', 'Direct')][string]$FirewallMode,
         [int[]]$OutboundPorts,
         [switch]$SkipVss,
         [string[]]$OptIn,
@@ -152,10 +141,6 @@ function Invoke-WindowsHardening {
         [string]$CatalogPath,
         [string]$LgpoPath,
         [string]$PolicyPath,
-        [string]$BundlePath,
-        [switch]$DownloadBundle,
-        [string]$BundleUri,
-        [switch]$RenderFromCatalog,
         [switch]$AllowFixtureSections,
 
         # ---- domain only ----

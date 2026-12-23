@@ -16,7 +16,6 @@
         'Invoke-LocalHardening'
 
         # -- Public/GPO/Local/ ---------------------------------------------------
-        'Test-LocalHardening'
         'Restore-LocalHardeningSection'
 
         # -- Public/Backups/ --------------------------------------------------
@@ -29,12 +28,9 @@
         'Link-DomainSplunkOutboundGpo'
         'Link-DomainGpoUpdateInterval'
         'Link-DomainGoodGpo'
-        'Link-DomainIpv6BlockGpo'
         'Link-DomainUserRightsGpo'
         'Link-DomainAdvancedAuditGpos'
         'Link-DomainAsrGpo'
-        'Set-DomainAsrRuleMode'
-        'Get-DomainAsrAuditEvent'
         'Link-ServerRoleGpo'
         'Link-ServerServiceGpo'
         'Link-WebBrowsingGpo'

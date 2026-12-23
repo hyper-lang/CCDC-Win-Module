@@ -7,7 +7,7 @@
     #      The entries here write the policy-key equivalents under SOFTWARE\Policies\...\Terminal Services instead.
     #   2. Service startup/state change: TermService is stopped (30s wait); its StartupType is left as-is (Manual).
     #   3. Firewall rule cleanup: removes rules whose DisplayName matches 'Remote Desktop' unless -SkipFirewallRules.
-    #      This is the Firewall channel (step 4 / FirewallBaseline), not bulk policy.
+    #      This is the Firewall channel (step 4), not bulk policy.
     #   4. Telnet client removal (Disable-WindowsOptionalFeature TelnetClient) and RemoteRegistry stop/disable are now
     #      handled by CommonBaseline.RemoteRegistryDisabled and Disable-LegacyRemoteTools (task 059); the removed
     #      Remove-RemoteManagement used to do them. Not gated by this section.

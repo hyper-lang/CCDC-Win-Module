@@ -17,23 +17,7 @@ function Start-HardeningRun {
     Write-Banner $Title -State $State
     Initialize-System -Force -LogPath $LogPath -State $State
 
-    $osInfo = $State.Context.OS
-    if ($osInfo) {
-        Write-Banner 'Detected Operating System' -Color Yellow -State $State -Body @(
-            "OS Version: $($osInfo.OSVersion)"
-            "Build Number: $($osInfo.BuildNumber)"
-            "Edition: $($osInfo.Edition)"
-            "Is Server: $($osInfo.IsServer)"
-            "Is Server Core: $($osInfo.IsServerCore)"
-        )
-        if ($osInfo.IsDomainJoined) {
-            Write-Banner "Active Directory Status: DOMAIN JOINED$(if ($osInfo.IsDomainController) { ' (Domain Controller)' })" -Body "Domain: $($osInfo.Domain)" -State $State
-        } else {
-            Write-Banner 'Active Directory Status: NOT DOMAIN JOINED' -Body "Workgroup: $($osInfo.Workgroup)" -Color Yellow -State $State
-        }
-        Write-Host ''
-    } else {
-        Write-Host ''
+    if (-not $State.Context.OS) {
         Write-Status -Level Error 'Failed to detect operating system.' -State $State
         if ((Read-YesNo -Message 'The script may not function correctly. Continue anyway? (y/n) ' -State $State) -ne 'y') {
             throw 'OS detection failed. Script aborted by user.'

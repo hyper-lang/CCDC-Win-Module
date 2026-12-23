@@ -61,8 +61,6 @@ Where to put new code:
 | A one-off inject task | `Inject/` |
 
 A file may hold more than one function when they belong together. For example,
-`Network/Set-FirewallAllowRule.ps1` holds `Get-FirewallPortDescription` and
-`Set-FirewallAllowRule`, which `Set-FirewallConfiguration` uses, and
 `Users/UserManagement.ps1` holds the account-creation functions.
 
 ---
@@ -137,7 +135,7 @@ only listed functions are visible outside the module. That means:
 - **A new public function must be added to `FunctionsToExport`**, or users can't call
   it. The module still imports without it, so nothing warns you.
 - Internal helpers are simply left off the list: `Write-Log`,
-  `Get-FirewallPortDescription`, `Set-FirewallAllowRule`. Module functions can still
+  `Get-LocalBackupRegistryRoot`. Module functions can still
   call them.
 - Removing a function file without removing its manifest entry causes no error on
   import either. Check with the script in [Testing](#testing).
@@ -215,8 +213,7 @@ Initialize-System [-Force] [-LogPath <dir>]
   2. OS = Get-OperatingSystemInfo (returns the cached object from import)
   3. CurrentUser                  set here so the log header can include it
   4. Start-HardeningLog           new Hardening_<timestamp>.log; resets counters and $State.Log
-  5. Reset-OperationStatus        pre-fills every $script:TrackedOperations name as "Not executed"
-  6. Initialize-Context           an operation of its own, "Initialize Context":
+  5. Initialize-Context           an operation of its own, "Initialize Context":
                                     - downloads any missing Data/ file from $script:CcdcRepoUrl
 ```
 
@@ -297,9 +294,9 @@ Rules for the script block:
   as `$Protocol = 'TCP'` creates a new local variable inside the block. That's fine for
   defaults, but the outer variable doesn't change.
 - **`return` exits the block early** and still counts as a success.
-- **The operation name is the status key.** For a step to show as "Not executed" in the
-  summary when it doesn't run, add its `-OperationName` to `$script:TrackedOperations`
-  in `Messages/Log.ps1`. Names must match exactly.
+- **The operation name is the status key.** Only operations that ran appear in the summary.
+  (`Initialize-System` no longer calls `Reset-OperationStatus`, so "Not executed" rows are gone;
+  the function and `$script:TrackedOperations` stay for callers.)
 - A function can record extra status lines itself with
   `Set-OperationStatus "<key>" "<text>"`. `Set-ZuluPassword` does this for
   "Add Competition Users" and "Change Passwords".
@@ -320,16 +317,15 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 ├── Invoke-DomainHardening              domain controller: GPO import and linking
 └── Invoke-LocalHardening               everything else; refuses domain controllers
     ├── Start-HardeningRun              shared root: state, log, banner, prerequisites (once)
-    ├── Select-LocalSection → Test-LocalHostPreflight → Install-LGPO   read-only resolution
+    ├── Select-LocalSection → Install-LGPO     read-only resolution (OS-support filtering is inside Select-LocalSection)
     ├── New-LocalHardeningBackup        one-shot capture, outside Invoke-HardeningOperation
     ├── Set-AdministratorPassword / Remove-AdminUsers / Set-ZuluPassword / VSS   shared steps
-    ├── Set-FirewallConfiguration -GuardSsh -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first when chosen, no lockout proof, outbound Block + allows, local rules ignored
+    ├── Set-FirewallConfiguration -BackupPath   local-GPO firewall (-PolicyStore localhost): SSH first when chosen, no lockout proof, outbound Block + allows, local rules ignored
     │   (-ManagementPorts defaults to none: SSH 22, RDP 3389 and WinRM 5985/5986 are each a prompt/parameter choice with their own rule; none is forced open)
     ├── profile + remote-access prompt (031a, 057)   ONE list at Local 4/11, after backup/VSS (Read-FirewallProfileChoice; SSH, RDP and WinRM are ordinary entries of the profile list; profiles are
-    │                                 handed on to Set-FirewallConfiguration, which then asks the additional ports): selection, preflight and the backup use a SUPERSET selection
+    │                                 handed on to Set-FirewallConfiguration, which then asks the additional ports): selection and the backup use a SUPERSET selection
     │                                 (RDP+WinRM close-down gates added); the answer narrows the selection before the firewall and import
-    ├── Import-LocalPolicy              one bulk LGPO import per channel
-    ├── Test-LocalHardening             read-only readback (Get-LocalEntryReadback)
+    ├── Import-LocalPolicy              catalog rendered in memory, one LGPO import per channel
     ├── Install-Splunk, Create-CCDCUsers
     └── Complete-HardeningRun           the single summary
 ```
@@ -337,47 +333,46 @@ Invoke-WindowsHardening                 role dispatcher only (Resolve-HardeningR
 ### Local path development notes
 
 - Catalog data (`Data/LocalCatalog`) is the policy source of truth. `Private/LocalCatalog` renders it, and
-  `Public/GPO/Local` selects, backs up, imports, reads back and restores it. `Invoke-LocalHardening`
-  imports the generated `LocalPolicy.zip` by default. `-RenderFromCatalog` renders on the host instead.
+  `Public/GPO/Local` selects, backs up, imports and restores it. `Invoke-LocalHardening`
+  renders the catalog in memory and imports it directly. `LocalPolicy.zip` is a build and test artifact only.
   The catalog loop owns content. The local hardening machinery applies it.
 - There is no full-run Restore and no journal. `Restore-LocalHardeningSection` is the only revert command; do not add ownership tracking.
 
 ### Local section restore
 
-Policy-mode firewall runs also write `firewall-policy.json` (CCDC rule names plus profile values of the local GPO store) to the backup folder; the firewall restore removes CCDC rules that were not there and resets the profiles. Backups without it use the older `.wfw` import. `Restore-LocalIpv6` (Private/LocalHardening/Ipv6.ps1) puts back the saved `DisabledComponents` value but is not yet wired into section restore.
-
-`Restore-LocalHardeningSection -BackupPath <LocalHardening_timestamp folder> -Section <Id>[,<Id>] [-LgpoPath <path>] [-WhatIf] [-Force]` (ConfirmImpact Medium: no prompt by default; service definition values under `CurrentControlSet\Services\<name>` are never deleted, see `Test-LocalRestoreProtectedValue`) copies
-explicitly named sections back from a `New-LocalHardeningBackup` folder. It reads the captured section locators and prior state, not
-the current catalog. `-WhatIf` lists every value, stored policy record, template target, policy refresh and firewall import and changes
-nothing. The capture is validated before any change; a bad or incomplete capture fails loudly. LGPO is never downloaded here.
-
-`Invoke-LocalHardening` writes one `LocalHardening_<timestamp>` folder per run under `-BackupPath` (default `LocalBackup` in the
-hardening log folder), before anything mutates and outside the error-swallowing step wrapper, so a capture failure stops the run:
+`Invoke-LocalHardening` writes ONE `LocalHardening_<timestamp>` folder per run under `-BackupPath` (default `LocalBackup` in the
+hardening log folder), before anything mutates and outside the error-swallowing step wrapper, so a capture failure stops the run.
+`Restore-LocalHardeningSection -BackupPath <folder> [-Section <Id>[,<Id>]] [-Firewall] [-LgpoPath <path>] [-WhatIf] [-Force]`
+reads every section from that same copy and never reads the current catalog. Name at least one `-Section` or pass `-Firewall`.
+`-WhatIf` lists every value, stored policy record, template target and firewall action and changes nothing. LGPO is never downloaded here.
 
 | File | Content |
 |---|---|
-| `LGPO/` | `LGPO /b` backup (source of stored `Registry.pol` records) |
-| `Registry.pol.snapshot` | copy of the machine `Registry.pol` |
-| `RegistryState.json` | per-section live values (type, data or explicit absent) and stored records |
-| `SectionArtifacts.json` | section index: which files belong to which section |
-| `security.inf`, `audit.csv`, `firewall.wfw` | secedit export, auditpol backup, firewall export, only when a captured section uses them |
+| `Registry.pol` | copy of the machine `Registry.pol` (an empty header when the machine had none) |
+| `security.inf` | secedit export, only when a selected entry lives in the security template |
+| `firewall.wfw` | `netsh advfirewall export`; also the one-shot backup `Set-FirewallConfiguration` checks before changing anything |
+| `firewall-policy.json` | CCDC rule names plus profile values of the local GPO store |
+| `LocalState.json` | the section ids and, per target, the live value (type, data or explicit absent) |
 
 Limits:
 
-- **Scoped.** Only the named section's own captured values and records change; a key shared with another section keeps that
-  section's values. Security settings are restored with a minimal generated template through LGPO `/s`.
-- **Live and stored state are independent.** Policy state is applied first, then computer policy is refreshed, then live values are
-  restored. Restored live values are not pinned: a later `gpupdate` or background refresh re-applies whatever stored policy exists then.
-  Both sources are verified separately; a mismatch or unavailable readback is reported as a failure.
-- **Whole-firewall breadth.** A firewall section imports `firewall.wfw`, replacing the entire firewall policy, and is refused unless
-  a GPO would ignore local rules (`Assert-FirewallPolicyMergeable`). The restore puts back exactly what the backup captured; it never opens or verifies TCP 22 or any other port (SSH is a run-time choice).
+- **Scoped.** Only the named section's own targets change; a key shared with another section keeps that section's values.
+  Security settings are restored with a minimal generated template through LGPO `/s`. A service definition value under
+  `CurrentControlSet\Services\<name>` is never deleted (`Test-LocalRestoreProtectedValue`).
+- **Live and stored state are independent.** Stored policy records go back first, then computer policy is refreshed, then live values are
+  restored. Restored live values are not pinned: a later `gpupdate` re-applies whatever stored policy exists then. There is no readback.
+- **Firewall.** `-Firewall` removes the CCDC rules this run wrote to the local policy store and resets the profile values from
+  `firewall-policy.json`. It never imports `firewall.wfw`,
+  opens or verifies TCP 22 or any other port (SSH is a run-time choice).
 - **Not a journal.** There is no full-run Restore, ownership tracking or detection of later edits. Shared-step effects (account
   passwords and accounts, admin-group cleanup, VSS snapshots, Splunk, an LGPO acquired during the run) are not undone. Some settings
-  need a service restart or reboot to take effect in either direction. Without a section restore, revert by hand (registry value,
-  matching LGPO `/t` record with `DELETE`, `netsh advfirewall import` of `firewall.wfw`), or use a VM snapshot or re-image.
+  need a service restart or reboot to take effect in either direction. Otherwise revert by hand, or use a VM snapshot or re-image.
 
 ### Local policy bundle
 
+`LocalPolicy.zip` is a **build and test artifact only** (task 063). Production never reads, downloads or verifies it: `Invoke-LocalHardening`
+renders `Data/LocalCatalog` in memory (`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`) and `Import-LocalPolicy` imports each
+channel once with LGPO, with one `gpupdate /target:computer`.
 The build renders the catalog into `LocalPolicy.zip` with the module serializers
 (`ConvertTo-LgpoRegistryText`, `ConvertTo-LgpoSecurityTemplateText`). The generated zip uses canonical JSON,
 ordinal ordering, no content timestamps, and fixed 1980 zip times. Regenerate it after catalog changes.
@@ -385,19 +380,12 @@ ordinal ordering, no content timestamps, and fixed 1980 zip times. Regenerate it
 | File | Content |
 |---|---|
 | `manifest.json` | section IDs, gates, entry IDs and per-OS applicability, catalog SHA-256, SHA-256 and length of every file, `excludes` (LGPO binaries), `held` (AuditPolicy, ASR) |
-| `README.md` | section index, apply semantics, "no automatic Restore" |
+| `README.md` | section index and apply semantics |
 | `sections/<Id>/SECTION.md` | per-section documentation in the domain GPO documentation shape |
-| `sections/<Id>/registry.txt` | LGPO `/t` text for that section (import source) |
-| `sections/<Id>/security.inf` | LGPO `/s` template for that section (import source; UTF-16LE with BOM) |
+| `sections/<Id>/registry.txt` | LGPO `/t` text for that section |
+| `sections/<Id>/security.inf` | LGPO `/s` template for that section (UTF-16LE with BOM) |
 
-Before startup, LGPO acquisition, backup or any change, `Assert-LocalBundleCurrent` compares the bundle with catalog-derived output and
-rejects it as **altered** (a file differs from its manifest hash, an extra or missing file, a binary) or **stale** (catalog changed
-since the build). It deliberately re-renders the whole catalog rather than trusting the manifest `catalogSha256`, so a bundle built by
-older serializer code is also rejected. The verified bundle is then the import source: `Import-LocalPolicy -Bundle` concatenates the
-selected sections' `registry.txt` blocks and merges their `security.inf` files into one template, keeping only rows that match a
-selected entry (OS support and `-SkipChannel` can drop entries), with one LGPO call per channel and one `gpupdate /target:computer`.
-Fixture sections (`Machinery*Stub`) are applied only with `-AllowFixtureSections`. The serializers stay in the module for the builder
-and for `-RenderFromCatalog`.
+`Assert-LocalBundleCurrent` (build/test) compares a bundle with catalog-derived output and rejects it as **altered** or **stale**.
 
 ### Local firewall catalog (`Data/FirewallProfiles.psd1`, `Private/FirewallProfiles.ps1`)
 
@@ -408,8 +396,7 @@ Read it only through the Private helpers (not exported): `Get-FirewallProfileCat
 
 `Resolve-CcdcArtifact -Name <file> -DestinationPath <path> [-Uri <url>] [-RelativePath ...] [-LocalRoot ...] [-OfflineOnly] [-StaleAfterDays 14] [-State]` is the only
 place that downloads GPO/bundle/loader artifacts. Callers: `Get-CcdcGpoArchive` (GPO-Core/GPO-Additional/draft zips; `Invoke-DomainHardening` sets
-`$script:CcdcGpoRunState` so warnings reach the run log), `Invoke-LocalHardening` (default / `-DownloadBundle` / `-BundleUri`: `LocalPolicy.zip`, verified afterwards by `Assert-LocalBundleCurrent` and then imported by `Import-LocalPolicy -Bundle`),
-and `loader.ps1` (`WindowsHardening.zip` only; it does not fetch `LocalPolicy.zip`, `Invoke-LocalHardening` does; dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
+`$script:CcdcGpoRunState` so warnings reach the run log), and `loader.ps1` (`WindowsHardening.zip` only; dot-sources the file from the repo copy it runs from; piped-from-web runs have no fallback and say so). Do not add download logic elsewhere.
 
 - Flow: URL via `Invoke-WebRequest` (empty file = failure) -> on failure `Write-Status -Level Warning` (console and log) naming artifact, URL and error -> search local roots
   (`Get-CcdcLocalRepoRoot`: caller roots, `CCDC_REPO_ROOT`, repo beside the module, cwd, user Desktop/Downloads/Documents/profile, `%SystemDrive%` repo folders, `%TEMP%`; each root plus up to two nested repo-named folders) for each `-RelativePath` (default: `<Name>` at the repo root) -> copy the first non-empty match to `-DestinationPath`.
@@ -556,9 +543,9 @@ is no log file. It isn't exported. Call `Write-Status -LogOnly` instead. Only
 
 - **`Set-OperationStatus <key> <text>`** records a line for the summary.
   `Invoke-HardeningOperation` does this automatically.
-- **`Reset-OperationStatus`** marks every tracked operation "Not executed".
-- **`Show-OperationSummary`** prints the OS, each operation's status, the counters,
-  skipped operations with reasons, and warnings. Menu option `0` calls it. Status
+- **`Reset-OperationStatus`** marks every tracked operation "Not executed" (not called by a normal run).
+- **`Show-OperationSummary`** prints each operation's status (skips show their reason), the counters,
+  and warnings. Menu option `0` calls it. Status
   colors come from the text: a status starting with "Failed" is red, one starting with
   "Skipped" is yellow, and "successfully" is green. Start failure and skip statuses
   with those words.
@@ -635,8 +622,6 @@ if ($null -eq $ports) { return }   # Q
 | `Test-HostAddress -Address` | `Helpers/` | Whether a string is a full IPv4 address, an IPv6 address or a host name. Stricter than `[ipaddress]::TryParse`, which accepts `"10"` |
 | `Test-Prerequisites` | `Helpers/` | Pre-flight: admin (throws if not), OS and PowerShell version (warnings) |
 | `Get-FirewallProfileOptions` (private) | `Network/Set-FirewallConfiguration.ps1` | The catalog profiles as `Read-Choice` options (Key = number, Value = profile name); the local firewall flow is baseline (not asked) -> ONE list of profiles (SSH/RDP/WinRM are ordinary entries; heads-up that additional ports follow) -> additional ports. `Read-FirewallProfileChoice` (private, same file) builds that list; remote management is not special-cased there; `-ManagementPorts` is just another way of choosing the SSH/RDP/WinRM profiles |
-| `Get-FirewallPortDescription -Port` | `Network/Set-FirewallAllowRule.ps1` | Port label from the `FirewallProfiles.psd1` catalog (`Get-FirewallPortLabel`), with a fallback (internal) |
-| `Set-FirewallAllowRule -Port -Protocol` | `Network/Set-FirewallAllowRule.ps1` | Creates or re-enables `Allow <proto> <port>` without duplicating it, and warns about Block rules that would override it (internal). Use it rather than calling `New-NetFirewallRule` directly |
 
 ---
 
@@ -710,7 +695,6 @@ system cmdlets with fake versions, so the logic can run on any machine:
     function Invoke-HardeningOperation { param($OperationName, $ScriptBlock, $State) & $ScriptBlock }
     function Set-NetFirewallProfile {}; function Get-NetFirewallRule {}; function Disable-NetFirewallRule {}
     function netsh {}                                                  # native commands can be faked too
-    function Set-FirewallAllowRule { param($Port, $Protocol) Write-Host "would allow $Protocol $Port" }
     function Read-Host { param($p) '1433 8080' }                       # scripted input
     Set-FirewallConfiguration -NonInteractive -Prompt -State $State
 }
@@ -722,19 +706,17 @@ module afterwards to get rid of the fakes.
 
 ### Domain ASR commands
 
-The four exported ASR commands and supported public parameters are:
+The one exported ASR command and its supported public parameters are:
 
 | Command | Parameters |
 |---|---|
-| `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel`, `-ExclusionPath` |
-| `Set-DomainAsrRuleMode` | `-Rule`, `-Mode`, `-AuditReviewed`, `-State`, common `-WhatIf`/`-Confirm` |
-| `Get-DomainAsrAuditEvent` | `-Since`, `-Summary`, `-State` |
+| `Link-DomainAsrGpo` | `-AsrBackupPath`, `-State`, `-StepLabel` |
 
 `CCDC v1 User Rights` is the one domain GPO authored at run time instead of imported: `Link-DomainUserRightsGpo` calls `New-GPO` if absent, then `Set-CcdcGpoPrivilegeRight` writes `SeDebugPrivilege = *S-1-5-32-544` into the GPO's `GptTmpl.inf` and `Add-CcdcGpoLink` links it enforced to the domain root.
 
-Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies both ASR backups under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
+Invoke-DomainHardening applies ASR after the Defender Baseline. The selected Core or full draft package supplies the ASR backup under Backups/DomainAsr. Use -SkipAsr to skip the step or -AsrBackupPath to select a different backup folder. A failed site-link capture skips the ASR step and logs a warning.
 
-The four command signatures above match their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
+The command signature above matches their function declarations; `Get-Help <command> -Full` can be used on Windows after importing the module to inspect comment-based help.
 
 ---
 
@@ -767,7 +749,7 @@ in exactly two places:
 2. `WindowsHardening/Data/Distribution.psd1`, `CcdcBaseUrl`. The module reads it without
    network through `Get-CcdcBaseUrl` in `Private/ArtifactResolver.ps1` and derives
    `LocalPolicy.zip`, `GPO-Core.zip`, `GPO-Additional.zip` and the `Data/` file pull URL from it.
-   Per-zip overrides (`-BundleUri`, `-GpoDraftUri`, ...) are unchanged.
+   Per-zip overrides (`-GpoDraftUri`, ...) are unchanged.
 
 The publish step reads the value from the exported data file and checks that it equals the
 loader's. A test fails if the two differ or if any other `.ps1` contains the literal. To move

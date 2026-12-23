@@ -1,8 +1,9 @@
 # Imports and links the two domain advanced-auditing GPOs (DC policy and server policy) from the bundled Windows-exported
 # backups under Backups/DomainAudit in the active Core or full draft archive.
-# An explicit -DraftPath can be the package folder, its Backups folder, or the indexed audit backup folder itself.
-# Backup folders are found through manifest.xml (display name + policy=<Key> comment) and cross-checked against the index
-# (BackupId, SHA-256 of every file); GUID folder names change on every re-export and are never hard-coded.
+# An explicit -DraftPath can be the package folder, its Backups folder, or the DomainAudit backup folder itself.
+# Backup folders are found through manifest.xml (display name + policy=<Key> comment); GUID folder names change on every
+# re-export and are never hard-coded. No pre-flight content checks: Import-GPO fails loudly on a bad backup, so only the lookup
+# that decides what to import, the deployment-parameter validation and the Authenticated Users Read guard remain.
 #
 # Scope: DC policy -> Domain Controllers OU only. Server policy -> domain root with no WMI filter, so it reaches every
 # domain-joined computer (member servers, DCs and workstations). A DC also processes the DC policy, linked closer, which wins.
@@ -16,23 +17,6 @@ if ($PSScriptRoot) {
     $script:CcdcAuditGpoModuleRoot = Split-Path -Path $script:DataPath -Parent
 }
 
-function ConvertFrom-CseList {
-    # Canonical CSE list: one "[CSE{tool1}{tool2}]" per CSE GUID (upper case, tools merged and sorted), sorted by CSE GUID.
-    # Windows keeps one bracket per extension, so separate pairs of the same CSE merge. Same behavior as Tools\AuditGpo.
-    [CmdletBinding()]
-    param([AllowEmptyString()][string]$Text)
-    $byCse = New-Object 'System.Collections.Generic.SortedDictionary[string,System.Collections.Generic.SortedSet[string]]' ([StringComparer]::Ordinal)
-    foreach ($m in [regex]::Matches([string]$Text, '\[((?:\{[0-9A-Fa-f-]{36}\})+)\]')) {
-        $guids = @([regex]::Matches($m.Groups[1].Value.ToUpperInvariant(), '\{[0-9A-F-]{36}\}') | ForEach-Object { $_.Value })
-        $cse = $guids[0]
-        if (-not $byCse.ContainsKey($cse)) { $byCse[$cse] = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal) }
-        foreach ($t in @($guids | Select-Object -Skip 1)) { [void]$byCse[$cse].Add($t) }
-    }
-    $entries = New-Object System.Collections.ArrayList
-    foreach ($cse in $byCse.Keys) { [void]$entries.Add(('[{0}{1}]' -f $cse, (-join @($byCse[$cse])))) }
-    return @($entries)
-}
-
 function Get-CcdcAuditGpoSpec {
     [CmdletBinding()]
     param([string]$SpecPath)
@@ -41,99 +25,19 @@ function Get-CcdcAuditGpoSpec {
     return (Import-PowerShellDataFile -LiteralPath $SpecPath)
 }
 
-function Get-CcdcAuditGpoExpectedContent {
-    # What one policy must contain, derived from the spec by scope: audit subcategories and the canonical CSE list.
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][hashtable]$Spec, [Parameter(Mandatory=$true)][string]$Key)
-    $policy = @($Spec.Policies | Where-Object { $_.Key -eq $Key })
-    if ($policy.Count -ne 1) { throw "Spec must define exactly one policy with Key '$Key'." }
-    $scopes = @($policy[0].Scopes)
-    $pick = { param($items) @($items | Where-Object { $scopes -contains $_.Scope }) }
-    $audit = & $pick $Spec.AuditSubcategories
-    $kinds = New-Object System.Collections.ArrayList
-    $registryPolicy = & $pick $Spec.RegistryPolicy
-    $hasAppLocker = [bool]($Spec.AppLocker -and ($scopes -contains $Spec.AppLocker.Scope))
-    if ($registryPolicy.Count -gt 0 -or $hasAppLocker) { [void]$kinds.Add('RegistryPol') }
-    if ($hasAppLocker) { [void]$kinds.Add('AppLocker') }
-    if ((& $pick $Spec.SecurityOptions).Count -gt 0) { [void]$kinds.Add('Security') }
-    if ($audit.Count -gt 0) { [void]$kinds.Add('Audit') }
-    if ((& $pick $Spec.StartupScripts).Count -gt 0) { [void]$kinds.Add('Scripts') }
-    if ((& $pick $Spec.GppRegistry).Count -gt 0) { [void]$kinds.Add('GppRegistry') }
-    $pairs = -join @($kinds | ForEach-Object { '[{0}{1}]' -f $Spec.CseRegistrations[$_].Cse, $Spec.CseRegistrations[$_].Tool })
-    return @{ Key = $Key; DisplayName = [string]$policy[0].DisplayName; Audit = @($audit); CseKinds = @($kinds); CsePairs = @(ConvertFrom-CseList -Text $pairs) }
-}
-
-function Assert-CcdcAuditGpoAuditCsv {
-    # Strict per-policy validation of audit.csv against the spec: exact header, every expected subcategory exactly once with the
-    # expected name/setting/value, and no missing, duplicate, unexpected or malformed rows.
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$Path, [Parameter(Mandatory=$true)][object[]]$Expected, [string]$Label = 'audit policy')
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$Label audit.csv is missing: $Path" }
-    $columns = @('Machine Name', 'Policy Target', 'Subcategory', 'Subcategory GUID', 'Inclusion Setting', 'Exclusion Setting', 'Setting Value')
-    $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop)
-    if ($lines.Count -eq 0 -or (([string]$lines[0]).TrimStart([char]0xFEFF)) -ne ($columns -join ',')) { throw "$Label audit.csv has an invalid header: $Path" }
-    foreach ($line in @($lines | Select-Object -Skip 1)) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$line) -and @(([string]$line) -split ',').Count -ne $columns.Count) {
-            throw "$Label audit.csv contains a malformed row (wrong number of fields): $Path"
-        }
-    }
-    $rows = @(Import-Csv -LiteralPath $Path -ErrorAction Stop)
-    $names = @{ 1 = 'Success'; 2 = 'Failure'; 3 = 'Success and Failure' }
-    $byGuid = @{}
-    foreach ($e in $Expected) { $byGuid[([string]$e.Guid).ToUpperInvariant()] = $e }
-    $seen = @{}
-    foreach ($row in $rows) {
-        $props = @($row.PSObject.Properties.Name)
-        if ($props.Count -ne $columns.Count -or @($columns | Where-Object { $props -notcontains $_ -or $null -eq $row.$_ }).Count -gt 0) {
-            throw "$Label audit.csv contains a malformed row (wrong number of fields): $Path"
-        }
-        $id = ([string]$row.'Subcategory GUID').ToUpperInvariant()
-        if (-not $byGuid.ContainsKey($id)) { throw "$Label audit.csv contains an unexpected subcategory '$id'." }
-        if ($seen.ContainsKey($id)) { throw "$Label audit.csv duplicates subcategory '$id'." }
-        $want = $byGuid[$id]
-        if ($row.'Machine Name' -or $row.'Policy Target' -ne 'System' -or $row.'Subcategory' -ne $want.Name -or
-            $row.'Inclusion Setting' -ne $names[[int]$want.Value] -or $row.'Exclusion Setting' -or [string]$row.'Setting Value' -ne [string][int]$want.Value) {
-            throw "$Label audit.csv has unexpected values for subcategory '$($want.Name)' ($id)."
-        }
-        $seen[$id] = $true
-    }
-    $missing = @($byGuid.Keys | Where-Object { -not $seen.ContainsKey($_) } | ForEach-Object { $byGuid[$_].Name })
-    if ($missing.Count -gt 0) { throw "$Label audit.csv is missing required subcategories: $($missing -join ', ')" }
-}
-
-function Assert-CcdcAuditGpoCse {
-    # Every expected client-side extension and tool must be registered; compared in the canonical merged form.
-    [CmdletBinding()]
-    param([AllowEmptyString()][string]$Actual, [Parameter(Mandatory=$true)][string[]]$ExpectedPairs, [string]$Label = 'GPO')
-    $have = @{}
-    foreach ($entry in @(ConvertFrom-CseList -Text $Actual)) {
-        $g = @([regex]::Matches($entry, '\{[0-9A-F-]{36}\}') | ForEach-Object { $_.Value })
-        $have[$g[0]] = @($g | Select-Object -Skip 1)
-    }
-    $missing = New-Object System.Collections.ArrayList
-    foreach ($entry in $ExpectedPairs) {
-        $g = @([regex]::Matches($entry, '\{[0-9A-F-]{36}\}') | ForEach-Object { $_.Value })
-        if (-not $have.ContainsKey($g[0])) { [void]$missing.Add($g[0]); continue }
-        foreach ($tool in @($g | Select-Object -Skip 1)) { if ($have[$g[0]] -notcontains $tool) { [void]$missing.Add("$($g[0])$tool") } }
-    }
-    if ($missing.Count -gt 0) { throw "$Label is missing client-side extension registration: $($missing -join ', ')" }
-}
-
 function Resolve-CcdcAuditGpoBackup {
-    # Resolves both policy backups through manifest.xml and the index. Returns @{ Root; Policies = @{ Key = @{ Name; BackupId; Folder; AuditCsv } } }.
+    # Resolves both policy backups through manifest.xml. Returns @{ Root; Policies = @{ Key = @{ Name; BackupId; Folder } } }.
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][hashtable]$Spec, [string]$DraftPath)
     if (-not $DraftPath) { $DraftPath = Get-CcdcPackagedGpoBackupRoot -Folder DomainAudit }
     $candidates = @($DraftPath, (Join-Path $DraftPath 'DomainAudit'), (Join-Path $DraftPath 'Backups'), (Join-Path $DraftPath 'Backups/DomainAudit'))
     $root = $null
     foreach ($c in $candidates) {
-        if ((Test-Path -LiteralPath (Join-Path $c 'manifest.xml') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $c $Spec.IndexFileName) -PathType Leaf)) { $root = $c; break }
+        if (Test-Path -LiteralPath (Join-Path $c 'manifest.xml') -PathType Leaf) { $root = $c; break }
     }
     if (-not $root) {
-        throw "Advanced audit GPO backups (manifest.xml and $($Spec.IndexFileName)) were not found under '$DraftPath'. Pass the DomainAudit backup folder."
+        throw "Advanced audit GPO backups (manifest.xml) were not found under '$DraftPath'. Pass the DomainAudit backup folder."
     }
-    try { $index = Get-Content -LiteralPath (Join-Path $root $Spec.IndexFileName) -Raw -ErrorAction Stop | ConvertFrom-Json }
-    catch { throw "Advanced audit GPO backup index is not valid JSON: $($_.Exception.Message)" }
     try { [xml]$manifest = Get-Content -LiteralPath (Join-Path $root 'manifest.xml') -Raw -ErrorAction Stop }
     catch { throw "Advanced audit GPO manifest.xml is not valid XML: $($_.Exception.Message)" }
     $instances = @($manifest.SelectNodes("//*[local-name()='BackupInst']"))
@@ -154,19 +58,7 @@ function Resolve-CcdcAuditGpoBackup {
         if ($id -notmatch '^[0-9A-Fa-f-]{36}$') { throw "manifest.xml backup ID for '$name' is not a GUID." }
         $folder = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop | Where-Object { $_.Name -ieq "{$id}" })
         if ($folder.Count -ne 1) { throw "Backup folder {$id} for '$name' was not found under '$root'." }
-        $entry = @($index.Policies | Where-Object { $_.Key -eq $policy.Key })
-        if ($entry.Count -ne 1) { throw "The backup index has no single entry for policy $($policy.Key)." }
-        if ($entry[0].DisplayName -ne $name -or ([string]$entry[0].BackupId) -ine $id) { throw "The backup index does not match manifest.xml for '$name'." }
-        $auditCsv = $null
-        foreach ($prop in $entry[0].Files.PSObject.Properties) {
-            $file = $folder[0].FullName
-            foreach ($seg in ($prop.Name -split '/')) { $file = Join-Path $file $seg }
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Backup '$name' is missing indexed file '$($prop.Name)'." }
-            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne ([string]$prop.Value)) { throw "Backup '$name' file '$($prop.Name)' does not match the index hash." }
-            if ($prop.Name -like '*/Audit/audit.csv') { $auditCsv = $file }
-        }
-        if (-not $auditCsv) { throw "Backup '$name' has no indexed audit.csv." }
-        $result.Policies[[string]$policy.Key] = @{ Name = $name; BackupId = "{$id}"; Folder = $folder[0].FullName; AuditCsv = $auditCsv }
+        $result.Policies[[string]$policy.Key] = @{ Name = $name; BackupId = "{$id}"; Folder = $folder[0].FullName}
     }
     return $result
 }
@@ -211,18 +103,6 @@ function Get-CcdcAuditGpoSysvolPath {
     return "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($Gpo.Id)}"
 }
 
-function Test-CcdcAuditGpoImported {
-    # Post-import verification against SYSVOL and the GPO object: strict audit.csv plus CSE registration.
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)]$Gpo, [Parameter(Mandatory=$true)][hashtable]$Expected)
-    $domain = Get-ADDomain -ErrorAction Stop
-    $csv = Get-CcdcAuditGpoSysvolPath -Gpo $Gpo
-    foreach ($seg in 'Machine', 'Microsoft', 'Windows NT', 'Audit', 'audit.csv') { $csv = Join-Path $csv $seg }
-    Assert-CcdcAuditGpoAuditCsv -Path $csv -Expected $Expected.Audit -Label "Imported '$($Expected.DisplayName)'"
-    $adGpo = Get-ADObject -Identity "CN={$($Gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" -Properties gPCMachineExtensionNames -ErrorAction Stop
-    Assert-CcdcAuditGpoCse -Actual ([string]$adGpo.gPCMachineExtensionNames) -ExpectedPairs $Expected.CsePairs -Label "Imported '$($Expected.DisplayName)'"
-}
-
 function Find-CcdcGpoByName {
     # Returns the GPO or $null when it does not exist. Any other failure (AD unreachable, access denied) is rethrown so that
     # "absent" is never concluded from an error.
@@ -237,21 +117,18 @@ function Find-CcdcGpoByName {
 }
 
 function Test-CcdcAdvancedAuditGpoSource {
-    # Read-only pre-flight shared by the linker and the orchestrator: resolves the backup source (manifest/index/file hashes),
-    # checks audit.csv against the spec and validates the deployment parameters. Throws on any problem; changes nothing.
+    # Read-only pre-flight shared by the linker and the orchestrator: finds the backups through manifest.xml and validates the
+    # supplied deployment parameters (values that would otherwise be written into policy unchecked). Changes nothing.
     [CmdletBinding()]
     param([string]$DraftPath, [hashtable]$DeploymentParameter = @{})
     $spec = Get-CcdcAuditGpoSpec
     $source = Resolve-CcdcAuditGpoBackup -Spec $spec -DraftPath $DraftPath
     $deploymentScript = Get-CcdcAuditStartupFile -Source $source -Name 'AuditDeploymentParameters.ps1'
     . $deploymentScript
-    $expected = @{}
     foreach ($key in 'DC', 'Server') {
-        $expected[$key] = Get-CcdcAuditGpoExpectedContent -Spec $spec -Key $key
-        Assert-CcdcAuditGpoAuditCsv -Path $source.Policies[$key].AuditCsv -Expected $expected[$key].Audit -Label "Backup '$($source.Policies[$key].Name)'"
         $null = Resolve-AuditDeploymentParameters -Spec $spec -Supplied $DeploymentParameter -PolicyKey $key
     }
-    return @{ Spec = $spec; Source = $source; Expected = $expected; DeploymentScript = $deploymentScript }
+    return @{ Spec = $spec; Source = $source; DeploymentScript = $deploymentScript }
 }
 
 function Invoke-CcdcAdvancedAuditGpoLink {
@@ -260,7 +137,7 @@ function Invoke-CcdcAdvancedAuditGpoLink {
     param([string]$DraftPath, [hashtable]$DeploymentParameter = @{})
     foreach ($m in 'ActiveDirectory', 'GroupPolicy') { if (-not (Get-Module -Name $m)) { Import-Module $m -ErrorAction Stop } }
     $pre = Test-CcdcAdvancedAuditGpoSource -DraftPath $DraftPath -DeploymentParameter $DeploymentParameter
-    $spec = $pre.Spec; $source = $pre.Source; $expected = $pre.Expected
+    $spec = $pre.Spec; $source = $pre.Source
     . $pre.DeploymentScript
     $specPath = Join-Path $script:CcdcAuditGpoModuleRoot 'Data/AuditGpoSpec.psd1'
 
@@ -279,7 +156,6 @@ function Invoke-CcdcAdvancedAuditGpoLink {
     foreach ($key in 'DC', 'Server') {
         $name = $source.Policies[$key].Name
         $gpo = Import-CcdcGpo -Name $name -BackupRoot $source.Root
-        Test-CcdcAuditGpoImported -Gpo $gpo -Expected $expected[$key]
         if ($key -eq 'Server') { $result.WmiFilterCleared = Clear-CcdcAuditGpoWmiFilter -GpoName $gpo.DisplayName }
         Add-CcdcGpoLink -Name $gpo.DisplayName -Target $targets[$key]
         Assert-CcdcAuditGpoAuthenticatedUsersRead -GpoName $gpo.DisplayName
@@ -304,12 +180,6 @@ function Link-DomainAdvancedAuditGpos {
         [string]$TranscriptionOutputDirectory,
         [string]$EventLogReaderSid,
         [string]$EventLogReaderSddl,
-        [switch]$DnsAnalyticalCapacityApproved,
-        [string]$SysmonPackagePath,
-        [string]$SysmonPackageSha256,
-        [string]$SysmonConfigPath,
-        [string]$SysmonConfigSha256,
-        [switch]$SysmonManageExisting,
         [hashtable]$DeploymentParameter,
         # Pre-flight only: validate the backup source and deployment parameters (read only), change nothing, return a summary.
         [switch]$ValidateOnly,
@@ -323,11 +193,6 @@ function Link-DomainAdvancedAuditGpos {
     foreach ($n in 'TranscriptionOutputDirectory', 'EventLogReaderSid', 'EventLogReaderSddl') {
         if ($PSBoundParameters.ContainsKey($n)) { $supplied[$n] = $PSBoundParameters[$n] }
     }
-    if ($DnsAnalyticalCapacityApproved) { $supplied['DnsAnalyticalCapacityApproved'] = 'true' }
-    foreach ($n in 'SysmonPackagePath', 'SysmonPackageSha256', 'SysmonConfigPath', 'SysmonConfigSha256') {
-        if ($PSBoundParameters.ContainsKey($n)) { $supplied[$n] = $PSBoundParameters[$n] }
-    }
-    if ($SysmonManageExisting) { $supplied['SysmonManageExisting'] = 'true' }
 
     if ($ValidateOnly) {
         $pre = Test-CcdcAdvancedAuditGpoSource -DraftPath $DraftPath -DeploymentParameter $supplied
@@ -381,12 +246,6 @@ function Invoke-CcdcDomainAuditDeployment {
         [string]$TranscriptionOutputDirectory,
         [string]$EventLogReaderSid,
         [string]$EventLogReaderSddl,
-        [switch]$DnsAnalyticalCapacityApproved,
-        [string]$SysmonPackagePath,
-        [string]$SysmonPackageSha256,
-        [string]$SysmonConfigPath,
-        [string]$SysmonConfigSha256,
-        [switch]$SysmonManageExisting,
         [object]$State = $null
     )
     if (-not $State) { $State = Resolve-HardeningState -State $State }
@@ -402,11 +261,6 @@ function Invoke-CcdcDomainAuditDeployment {
     if ($DraftPath) { $inputs.DraftPath = $DraftPath }
     if ($DeploymentParameter -and $DeploymentParameter.Count -gt 0) { $inputs.DeploymentParameter = $DeploymentParameter }
     foreach ($n in 'TranscriptionOutputDirectory', 'EventLogReaderSid', 'EventLogReaderSddl') { if (Get-Variable -Name $n -ValueOnly) { $inputs[$n] = Get-Variable -Name $n -ValueOnly } }
-    if ($DnsAnalyticalCapacityApproved) { $inputs.DnsAnalyticalCapacityApproved = $true }
-    foreach ($n in 'SysmonPackagePath', 'SysmonPackageSha256', 'SysmonConfigPath', 'SysmonConfigSha256') {
-        if (Get-Variable -Name $n -ValueOnly) { $inputs[$n] = Get-Variable -Name $n -ValueOnly }
-    }
-    if ($SysmonManageExisting) { $inputs.SysmonManageExisting = $true }
 
     try { $null = Link-DomainAdvancedAuditGpos -ValidateOnly @inputs -State $State }
     catch {

@@ -9,14 +9,11 @@
 #   sections/<SectionId>/registry.txt  LGPO /t text for the section's RegistryPolicy entries
 #   sections/<SectionId>/security.inf  LGPO /s template for the section's SecurityTemplate entries
 #
-# The per-section payloads are the import source. The catalog is rendered at
-# BUILD time (Build-LocalPolicyBundle.ps1); at run time
-# Import-LocalPolicy -Bundle assembles one registry payload and one security
-# template per channel from the selected sections' files (entries the
-# selection dropped, e.g. for OS support, are left out) and imports each once.
-# A bundle is only accepted (Assert-LocalBundleCurrent) when it is byte-identical
-# to what the catalog renders now. -RenderFromCatalog is the on-box render
-# fallback. No LGPO binary is ever part of a bundle.
+# BUILD/TEST ONLY (task 063). The run-time hardening never reads this bundle: Import-LocalPolicy
+# renders the catalog in memory and imports it directly. The bundle is a reviewable snapshot of what the
+# catalog renders. Assert-LocalBundleCurrent (used by Build-LocalPolicyBundle.ps1 -Check and the
+# tests) accepts a bundle only when it is byte-identical to what the catalog renders now.
+# No LGPO binary is ever part of a bundle.
 #
 # Output is deterministic: no timestamps, canonical JSON, LF text docs, fixed
 # zip entry times and stored (uncompressed) entries, so the same catalog gives
@@ -194,7 +191,7 @@ function ConvertTo-LocalBundleReadme {
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.Append("# Local policy bundle$nl$nl")
     [void]$sb.Append("Generated from the local catalog by Build-LocalPolicyBundle.ps1. Never hand-edit: the runner rejects a bundle that differs from catalog-derived output.$nl$nl")
-    [void]$sb.Append("- Per-section payloads are the import source: the catalog is rendered at build time, and at run time the selected sections' payloads are assembled from this bundle and imported once per channel (LGPO /t registry policy, LGPO /s security template). -RenderFromCatalog is the dev fallback that renders on the host instead.$nl")
+    [void]$sb.Append("- Per-section payloads are a build-time snapshot of what the catalog renders. The hardening run does not read this bundle: it renders the same payloads in memory from the catalog and imports them once per channel (LGPO /t registry policy, LGPO /s security template).$nl")
     [void]$sb.Append("- Section selection follows the catalog gates: default sections apply, OptIn:<Switch> sections need -OptIn, access-channel sections need -AccessRestriction.$nl")
     [void]$sb.Append("- On a domain member the domain GPO takes precedence over local policy.$nl")
     [void]$sb.Append("- There is no automatic Restore. Revert a section by hand from the one-shot pre-run backup.$nl")
@@ -389,128 +386,4 @@ function Assert-LocalBundleCurrent {
         # Verified archive bytes (lower-cased path -> Name/Bytes): the import reads these, never the file again.
         Archive = $archive
     }
-}
-
-# The selection must only name sections the verified bundle describes.
-function Assert-LocalBundleCoversSelection {
-    param([Parameter(Mandatory = $true)]$Bundle, [Parameter(Mandatory = $true)]$Selection)
-    foreach ($id in @($Selection.SelectedIds)) {
-        if (@($Bundle.SectionIds) -cnotcontains [string]$id) { throw "Policy bundle rejected: selected section '$id' is not in the bundle." }
-    }
-}
-
-
-# ---- import-from-bundle assembly (used by Import-LocalPolicy -Bundle) ----
-# The bundle was verified by Assert-LocalBundleCurrent; these helpers only read its
-# verified bytes. A section file holds EVERY entry of its section, but the selection
-# may have dropped entries (OS support, -SkipChannel), so blocks/rows are kept only
-# when they match a selected entry's target. Payload text is never re-rendered.
-
-function Assert-LocalBundleVerified {
-    param($Bundle)
-    if ($null -eq $Bundle -or -not $Bundle.PSObject.Properties['Sha256'] -or -not [string]$Bundle.Sha256 -or -not $Bundle.PSObject.Properties['Archive'] -or $null -eq $Bundle.Archive) {
-        throw 'Import-LocalPolicy: -Bundle must be the verified result of Assert-LocalBundleCurrent (missing SHA-256 or archive); an unverified bundle is never imported.'
-    }
-}
-
-function Get-LocalBundleSectionFile {
-    param($Bundle, [string]$SectionId, [string]$FileName)
-    $item = $Bundle.Archive[("sections/$SectionId/$FileName").ToLowerInvariant()]
-    if ($item) { return $item.Bytes }
-    return $null
-}
-
-# Concatenates the selected sections' registry.txt blocks (selection order), keeping only selected entries.
-function Get-LocalBundleRegistryText {
-    param([Parameter(Mandatory = $true)]$Bundle, [Parameter(Mandatory = $true)]$Selection)
-    $sb = New-Object System.Text.StringBuilder
-    foreach ($sel in @($Selection.Selected)) {
-        $wanted = @{}
-        foreach ($e in @($sel.Entries | Where-Object { $_ -and [string]$_.Channel -ceq 'RegistryPolicy' })) {
-            $wanted[(([string]$e.Key).Substring(5).TrimEnd('\') + '|' + [string]$e.ValueName).ToLowerInvariant()] = [string]$e.Id
-        }
-        if ($wanted.Count -eq 0) { continue }
-        $bytes = Get-LocalBundleSectionFile -Bundle $Bundle -SectionId ([string]$sel.SectionId) -FileName 'registry.txt'
-        if ($null -eq $bytes) { throw "Import-LocalPolicy: bundle has no registry.txt for selected section '$($sel.SectionId)'." }
-        $lines = @([Text.UTF8Encoding]::new($false).GetString($bytes) -split "`r`n")
-        if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) }
-        if ($lines.Count % 5 -ne 0) { throw "Import-LocalPolicy: bundle registry.txt for '$($sel.SectionId)' is not whole LGPO blocks." }
-        $found = @{}
-        for ($i = 0; $i -lt $lines.Count; $i += 5) {
-            if ($lines[$i] -cne 'Computer' -or $lines[$i + 4] -ne '') { throw "Import-LocalPolicy: bundle registry.txt for '$($sel.SectionId)' has a malformed block at line $($i + 1)." }
-            $target = ($lines[$i + 1] + '|' + $lines[$i + 2]).ToLowerInvariant()
-            if (-not $wanted.ContainsKey($target)) { continue }
-            $found[$target] = $true
-            [void]$sb.Append(($lines[$i..($i + 4)] -join "`r`n") + "`r`n")
-        }
-        foreach ($t in $wanted.Keys) { if (-not $found.ContainsKey($t)) { throw "Import-LocalPolicy: bundle registry.txt for '$($sel.SectionId)' has no block for entry '$($wanted[$t])'." } }
-    }
-    return $sb.ToString()
-}
-
-# Merges the selected sections' security.inf files: one header, rows grouped per template section (first-seen order).
-function Get-LocalBundleSecurityTemplateText {
-    param([Parameter(Mandatory = $true)]$Bundle, [Parameter(Mandatory = $true)]$Selection)
-    $order = New-Object System.Collections.Generic.List[string]
-    $rowsBySection = @{}
-    $header = $null
-    foreach ($sel in @($Selection.Selected)) {
-        $wanted = @{}
-        foreach ($e in @($sel.Entries | Where-Object { $_ -and [string]$_.Channel -ceq 'SecurityTemplate' })) {
-            $wanted[([string]$e.TemplateSection + '|' + [string]$e.TemplateKey).ToLowerInvariant()] = [string]$e.Id
-        }
-        if ($wanted.Count -eq 0) { continue }
-        $bytes = Get-LocalBundleSectionFile -Bundle $Bundle -SectionId ([string]$sel.SectionId) -FileName 'security.inf'
-        if ($null -eq $bytes) { throw "Import-LocalPolicy: bundle has no security.inf for selected section '$($sel.SectionId)'." }
-        $text = [Text.UnicodeEncoding]::new($false, $true).GetString($bytes).TrimStart([char]0xFEFF)
-        $current = $null; $fileHeader = New-Object System.Collections.Generic.List[string]; $found = @{}
-        foreach ($line in @($text -split "`r?`n")) {
-            if ($line -eq '') { continue }
-            if ($line -match '^\[(.+)\]$') {
-                $current = $Matches[1]
-                if ($current -cin 'Unicode', 'Version') { $fileHeader.Add($line) }
-                continue
-            }
-            if ($null -eq $current) { throw "Import-LocalPolicy: bundle security.inf for '$($sel.SectionId)' has a row before any header." }
-            if ($current -cin 'Unicode', 'Version') { $fileHeader.Add($line); continue }
-            $eq = $line.IndexOf('=')
-            if ($eq -lt 1) { throw "Import-LocalPolicy: bundle security.inf for '$($sel.SectionId)' has a malformed row '$line'." }
-            $target = ($current + '|' + $line.Substring(0, $eq)).ToLowerInvariant()
-            if (-not $wanted.ContainsKey($target)) { continue }
-            $found[$target] = $true
-            if (-not $rowsBySection.ContainsKey($current)) { $rowsBySection[$current] = New-Object System.Collections.Generic.List[string]; $order.Add($current) }
-            $rowsBySection[$current].Add($line)
-        }
-        foreach ($t in $wanted.Keys) { if (-not $found.ContainsKey($t)) { throw "Import-LocalPolicy: bundle security.inf for '$($sel.SectionId)' has no row for entry '$($wanted[$t])'." } }
-        if ($null -eq $header) { $header = @($fileHeader) }
-        elseif ((@($fileHeader) -join '|') -cne ($header -join '|')) { throw "Import-LocalPolicy: bundle security.inf header of '$($sel.SectionId)' differs from the first section's header." }
-    }
-    if ($order.Count -eq 0) { return '' }
-    $out = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($h in $header) { $out.Add($h) }
-    foreach ($sec in $order) { $out.Add('[' + $sec + ']'); foreach ($r in $rowsBySection[$sec]) { $out.Add($r) } }
-    return ($out -join "`r`n") + "`r`n"
-}
-
-# One payload (bytes) per channel from the verified bundle, or $null when the channel has no entries.
-# Target conflicts are checked on the selected entries first (the validator enforces registry targets
-# globally but not security-template targets across sections).
-function Get-LocalBundleChannelPayload {
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)]$Bundle, [Parameter(Mandatory = $true)]$Selection, [Parameter(Mandatory = $true)][ValidateSet('RegistryPolicy', 'SecurityTemplate')][string]$Channel)
-    Assert-LocalBundleVerified -Bundle $Bundle
-    foreach ($id in @($Selection.SelectedIds)) {
-        if (@($Bundle.SectionIds) -cnotcontains [string]$id) { throw "Import-LocalPolicy: selected section '$id' is not in the bundle." }
-    }
-    $rows = @(Get-LocalPolicySelectedEntries -Selection $Selection -Channel $Channel)
-    if ($rows.Count -eq 0) { return $null }
-    Get-LocalPolicyTargetMap -Rows $rows -Template ($Channel -ceq 'SecurityTemplate')
-    if ($Channel -ceq 'RegistryPolicy') {
-        $text = Get-LocalBundleRegistryText -Bundle $Bundle -Selection $Selection
-        if ($text -eq '') { return $null }
-        return ,([byte[]](ConvertTo-LocalPolicyPayloadBytes -Text $text -Format Registry))
-    }
-    $text = Get-LocalBundleSecurityTemplateText -Bundle $Bundle -Selection $Selection
-    if ($text -eq '') { return $null }
-    return ,([byte[]](ConvertTo-LocalPolicyPayloadBytes -Text $text -Format SecurityTemplate))
 }

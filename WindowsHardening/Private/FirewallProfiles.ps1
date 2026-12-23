@@ -148,7 +148,7 @@ function Get-FirewallRemoteProfileNames {
     <#
     .SYNOPSIS
         Names of the profiles flagged Remote (SSH, RDP, WinRM), in display order. They are ordinary
-        profiles; the flag only drives the lockout safety (SSH-assurance check, close-down when not chosen).
+        profiles; the flag only drives the close-down of remote access that was not chosen.
     #>
     [CmdletBinding()]
     param()

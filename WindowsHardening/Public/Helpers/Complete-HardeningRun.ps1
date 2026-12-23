@@ -23,8 +23,7 @@ function Complete-HardeningRun {
 
     Write-Status -LogOnly '=== Script Execution Completed ===' -State $State
     Write-Status "Log file location: $($State.LogFile)" -State $State
-    Write-Host "`n" -NoNewline
-    Write-Host ('=' * 60) -ForegroundColor Cyan
+    Write-Host ''
     $finalSummary = Get-HardeningSummarySnapshot -State $State
     if ($finalSummary.Failed -eq 0 -and $finalSummary.Skipped -eq 0) {
         Write-Status -Level Success "Hardening completed successfully! All $($finalSummary.Total) operation(s) completed without errors." -LogMessage '=== Hardening completed successfully ===' -State $State
@@ -33,6 +32,5 @@ function Complete-HardeningRun {
     } else {
         Write-Status -Level Error "Hardening completed with errors - review the summary above. Failed Operations: $($finalSummary.Failed)" -LogMessage '=== Hardening completed with errors ===' -State $State
     }
-    Write-Host ('=' * 60) -ForegroundColor Cyan
     Flush-HardeningLog -State $State
 }

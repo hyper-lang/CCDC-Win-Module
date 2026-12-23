@@ -10,10 +10,6 @@
             Name = 'CCDC v1 ASR Rules'
             Link = 'Domain root, enforced (like CCDC v1 Defender Baseline); covers DCs, member servers and any clients'
         }
-        ExchangeWebshell = @{
-            Name = 'CCDC v1 ASR Exchange Webshell'
-            Link = 'Domain root, security-filtered to detected Exchange computers only'
-        }
     }
 
     Registry = @{
@@ -254,18 +250,6 @@
             OsSupport = 'Supported on Server 2012 R2, 2016 and 2019+. This is Microsoft OS/deployment-table coverage, not proof of enforcement; GPO delivery alone does not establish effective protection.'
             ExclusionSupport = 'Microsoft Defender Antivirus file/folder exclusions are honored. Global ASR-only and per-rule exclusions are honored.'
             Notes = 'Highest breakage risk; overlaps AppControl. Audit only, never flipped by this module.'
-        }
-        @{
-            Guid = 'a8f5898e-1dc8-49a9-9878-85004b8a61e6'
-            Name = 'Block Webshell creation for Servers'
-            Category = 'ConditionalExchange'
-            GpoValue = '2'
-            TargetGpo = 'CCDC v1 ASR Exchange Webshell'
-            FlipAllowed = $false
-            RequiresCloud = $false
-            OsSupport = 'CONDITIONAL EXCHANGE ONLY, Audit mode. Microsoft lists Exchange Server 2016 and 2019+; not 2012 R2. Microsoft notes the Intune/unified-agent 2016 limitation; this project uses GPO. GPO delivery/filter simulation is not proof of Exchange enforcement.'
-            ExclusionSupport = 'Microsoft Defender Antivirus file/folder exclusions: honored. Global ASR-only and per-rule exclusions: honored.'
-            Notes = 'Delivered only through the separate Exchange GPO, security-filtered to detected Exchange computers. Leave Not Configured if Defender for Endpoint manages it.'
         }
     )
 }

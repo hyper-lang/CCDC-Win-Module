@@ -41,7 +41,7 @@ function Install-WdacAppControl {
                 if (Get-FileFromUrl -Url $blockUrl -OutputPath $blockPath) {
                     try {
                         $blockExtractDir = Join-Path $workDir 'driver-block-rules'
-                        Expand-Archive -LiteralPath $blockPath -DestinationPath $blockExtractDir -Force -ErrorAction Stop
+                        Expand-Zip -Path $blockPath -Destination $blockExtractDir
                         $blockPath = Join-Path $blockExtractDir 'VulnerableDriverBlockList\DriverPolicy_Enforced.xml'
                         if (-not (Test-Path -LiteralPath $blockPath -PathType Leaf)) { throw 'The Microsoft driver block list download did not contain DriverPolicy_Enforced.xml.' }
                         Merge-CIPolicy -PolicyPaths @($xmlPath,$blockPath) -OutputFilePath (Join-Path $workDir 'merged.xml') -ErrorAction Stop

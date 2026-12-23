@@ -42,8 +42,11 @@ function Install-SysInternals {
         } finally { $stream.Dispose() }
 
         if (-not (Test-Path -LiteralPath $InstallPath -PathType Container)) { New-Item -Path $InstallPath -ItemType Directory -Force | Out-Null }
-        try { Expand-Archive -LiteralPath $zip -DestinationPath $InstallPath -Force -ErrorAction Stop }
+        # InstallPath may already hold other tools: extract to a temp folder, then copy over it.
+        $extractTemp = Join-Path ([IO.Path]::GetTempPath()) ('Sysinternals-' + [guid]::NewGuid().ToString('N'))
+        try { Expand-Zip -Path $zip -Destination $extractTemp; Copy-Item -Path (Join-Path $extractTemp '*') -Destination $InstallPath -Recurse -Force -ErrorAction Stop }
         catch { throw "Could not extract the Sysinternals Suite to '$InstallPath': $($_.Exception.Message)" }
+        finally { Remove-Item -LiteralPath $extractTemp -Recurse -Force -ErrorAction SilentlyContinue }
 
         $requiredTools = @(
             @{ Name = 'PsExec'; Files = @('PsExec.exe','PsExec64.exe') },

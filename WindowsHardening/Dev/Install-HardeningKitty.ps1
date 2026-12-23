@@ -58,9 +58,7 @@ function Install-HardeningKitty {
         } finally { $stream.Dispose() }
 
         $extractRoot = Join-Path $env:TEMP 'HardeningKitty-extracted'
-        if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
-        New-Item -Path $extractRoot -ItemType Directory -Force | Out-Null
-        try { Expand-Archive -LiteralPath $zip -DestinationPath $extractRoot -Force -ErrorAction Stop }
+        try { Expand-Zip -Path $zip -Destination $extractRoot }
         catch { throw "Could not extract the HardeningKitty archive: $($_.Exception.Message)" }
         $moduleManifest = Get-ChildItem -Path $extractRoot -Filter 'HardeningKitty.psd1' -File -Recurse | Select-Object -First 1
         if (-not $moduleManifest) { throw 'HardeningKitty.psd1 was not found in the extracted release.' }

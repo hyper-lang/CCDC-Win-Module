@@ -90,30 +90,12 @@ function Invoke-DomainHardening {
         Optional SID granted event log read access by the auditing GPOs.
     .PARAMETER AuditEventLogReaderSddl
         Optional SDDL alternative to -AuditEventLogReaderSid.
-    .PARAMETER AuditDnsAnalyticalCapacityApproved
-        Approves enabling the DNS analytical log capacity setting.
-    .PARAMETER AuditSysmonPackagePath
-        Optional UNC path to the approved Sysmon64.exe package. Supply with its SHA-256 and the config path/hash.
-    .PARAMETER AuditSysmonPackageSha256
-        SHA-256 hash of the approved Sysmon package.
-    .PARAMETER AuditSysmonConfigPath
-        Optional UNC path to the approved Sysmon configuration XML.
-    .PARAMETER AuditSysmonConfigSha256
-        SHA-256 hash of the approved Sysmon configuration.
-    .PARAMETER AuditSysmonManageExisting
-        Approves replacing configuration only on pre-existing Sysmon installations.
     .PARAMETER SkipAsr
         Skip linking the Attack Surface Reduction GPO. ASR is applied by default; this
         does not remove an existing ASR GPO link.
     .PARAMETER AsrBackupPath
-        Folder holding the ASR GPO backups. Defaults to the bundled
+        Folder holding the ASR GPO backup. Defaults to the bundled
         Backups/DomainAsr folder in the active GPO package.
-    .PARAMETER AsrExclusionPath
-        Narrow file or folder paths to exclude from ASR rules (default: none). Applied to the main ASR
-        GPO only, via 'Exclude files and paths from Attack Surface Reduction Rules'. Every exclusion
-        applies to ALL ASR rules and a folder also covers its subfolders. Broad paths (drive roots,
-        wildcard segments, UNC share roots, %windir%, C:\Windows, C:\Program Files, C:\Users, etc.)
-        are rejected and the ASR step fails without writing.
     .PARAMETER LogPath
         Path for log files. Default: C:\Windows\Logs\Hardening.
     .EXAMPLE
@@ -143,7 +125,6 @@ function Invoke-DomainHardening {
         [switch]$SkipSplunkOutbound,
         [switch]$SkipAsr,
         [string]$AsrBackupPath,
-        [string[]]$AsrExclusionPath = @(),
         [hashtable[]]$FirewallPortRulesToAdd = @(),
         [string[]]$FirewallPortRulesToRemove = @(),
         [string]$LogPath,
@@ -152,12 +133,6 @@ function Invoke-DomainHardening {
         [string]$AuditTranscriptionOutputDirectory,
         [string]$AuditEventLogReaderSid,
         [string]$AuditEventLogReaderSddl,
-        [switch]$AuditDnsAnalyticalCapacityApproved,
-        [string]$AuditSysmonPackagePath,
-        [string]$AuditSysmonPackageSha256,
-        [string]$AuditSysmonConfigPath,
-        [string]$AuditSysmonConfigSha256,
-        [switch]$AuditSysmonManageExisting,
         [object]$State = $null
     )
 
@@ -385,10 +360,7 @@ function Invoke-DomainHardening {
             BackupPath = $domainGpoBackup; DraftPath = $auditDraftPath
             DeploymentParameter = $AuditDeploymentParameter; TranscriptionOutputDirectory = $AuditTranscriptionOutputDirectory
             EventLogReaderSid = $AuditEventLogReaderSid; EventLogReaderSddl = $AuditEventLogReaderSddl
-            DnsAnalyticalCapacityApproved = $AuditDnsAnalyticalCapacityApproved
-            SysmonPackagePath = $AuditSysmonPackagePath; SysmonPackageSha256 = $AuditSysmonPackageSha256
-            SysmonConfigPath = $AuditSysmonConfigPath; SysmonConfigSha256 = $AuditSysmonConfigSha256
-            SysmonManageExisting = $AuditSysmonManageExisting; State = $State
+            State = $State
         }
         $auditOutcome = Invoke-CcdcDomainAuditDeployment @auditParams
         if (-not $auditOutcome.Applied) {
@@ -425,11 +397,10 @@ function Invoke-DomainHardening {
         Write-Status -Level Skip 'ASR GPO skipped (-SkipAsr)' -State $State
     } else {
         $asrSource = if ($AsrBackupPath) { $AsrBackupPath } else { Join-Path $backupRoot 'DomainAsr' }
-        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 12/19' -ExclusionPath $AsrExclusionPath
+        Link-DomainAsrGpo -AsrBackupPath $asrSource -State $State -StepLabel 'Domain 12/19'
     }
 
-    # IPv6 containment GPO (same six CCDC-IPv6-* rules as the local firewall), every domain computer, no skip switch.
-    Link-DomainIpv6BlockGpo -State $State -StepLabel 'Domain 13/19'
+    # (Domain 13/19 is unused: the IPv6 rules now ship inside the CCDC v1 Domain Common Baseline backup, task 062 r2.)
 
     foreach ($definition in $roleDefinitions) {
         $roleKey = $definition.Role

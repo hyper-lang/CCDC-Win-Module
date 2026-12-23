@@ -118,7 +118,7 @@ function Get-CcdcDraftArchiveBackupRoot {
 # Extract a draft GPO archive only when its bytes changed since the last extraction.
 # The SHA-256 of the zip that produced the current extract is recorded in a sidecar
 # next to the extract root ("<ExtractRoot>.sha256"); when the zip's hash matches the
-# recorded one, the existing extract is reused and the (slow) Expand-Archive is skipped.
+# recorded one, the existing extract is reused and the (slow) extraction is skipped.
 # A missing or mismatched sidecar, or a missing extract root, falls back to a fresh
 # extraction, so a cache problem can never leave a stale or absent extract in place.
 function Expand-CcdcGpoArchiveIfChanged {
@@ -144,8 +144,7 @@ function Expand-CcdcGpoArchiveIfChanged {
     if (Test-Path -LiteralPath $ExtractRoot) {
         Remove-Item -LiteralPath $ExtractRoot -Recurse -Force -ErrorAction Stop
     }
-    New-Item -Path $ExtractRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
-    try { Expand-Archive -LiteralPath $ArchivePath -DestinationPath $ExtractRoot -Force -ErrorAction Stop }
+    try { Expand-Zip -Path $ArchivePath -Destination $ExtractRoot }
     catch { throw "$ErrorLabel is not a readable ZIP: $($_.Exception.Message)" }
     Set-Content -LiteralPath $sidecar -Value $hash -NoNewline -ErrorAction Stop
     Write-Status -Level Info "GPO archive extracted: $PackageLabel SHA-256 $hash to '$ExtractRoot'."
@@ -399,78 +398,6 @@ function Set-CcdcGpoInboundRpcScope {
         } catch {
             if ($GPOSession) { throw }
             Set-CcdcGpoFirewallRuleAddressRegistry -GpoName $GpoName -RuleName $ruleName -RemoteAddress $RemoteAddress
-        }
-    }
-}
-
-# Reads the scope of the DC inbound RPC rules from the places Windows exposes, keeping Group Policy copies and local
-# copies apart (task 048b-r4). r3 lab evidence: the GPO registry value was correct on dc2016/2019/2022 but the r3
-# reader printed Any. Root cause (the reader, not the policy): a DC carries the role's built-in LOCAL rule with the same
-# Name as the GPO rule, and the r3 reader joined on the rule name only. (a) Get-NetFirewallAddressFilter
-# -AssociatedNetFirewallRule resolves by name and returned the first (local, Any) copy for both rows, and (b) the COM
-# collection HNetCfg.FwPolicy2.Rules holds the local policy rules, not the Group Policy ones, so a name match returned the
-# local rule (Any); on dc2016 the GP row matched nothing ({}). The enforced scope is the Group Policy copy while local
-# rule merging is off (the baseline sets AllowLocalPolicyMerge=false), so this reader (1) lists ALL ActiveStore address
-# filters once and separates them by PolicyStoreSourceType, (2) reports whether local rules can still merge, (3) shows
-# the COM local rule labelled as such, and (4) adds the netsh monitor view (enforced rules, with their source).
-function ConvertFrom-CcdcFirewallComAddress {
-    [CmdletBinding()]
-    param([AllowNull()][AllowEmptyString()][string]$RemoteAddresses)
-    if ([string]::IsNullOrWhiteSpace($RemoteAddresses) -or $RemoteAddresses -eq '*') { return @('Any') }
-    $out = foreach ($a in ($RemoteAddresses -split ',')) {
-        $a = $a.Trim()
-        if (-not $a) { continue }
-        # COM prints a single host as 192.0.2.22/255.255.255.255; normalise to the bare address.
-        if ($a -match '^(?<ip>\d{1,3}(\.\d{1,3}){3})/255\.255\.255\.255$') { $Matches['ip'] } else { $a }
-    }
-    return @($out)
-}
-
-function Get-CcdcNetshFirewallMonitorRule {
-    [CmdletBinding()]
-    param()
-    $lines = @(& netsh advfirewall monitor show firewall rule name=all dir=in 2>$null)
-    $rules = New-Object 'System.Collections.Generic.List[object]'
-    $cur = $null
-    foreach ($l in $lines) {
-        if ($l -match '^Rule Name:\s+(?<v>.+?)\s*$') { if ($cur) { $rules.Add([pscustomobject]$cur) }; $cur = [ordered]@{ Name = $Matches['v']; Source = ''; RemoteIP = ''; LocalPort = '' } }
-        elseif ($cur -and $l -match '^Rule Source:\s+(?<v>.+?)\s*$') { $cur.Source = $Matches['v'] }
-        elseif ($cur -and $l -match '^RemoteIP:\s+(?<v>.+?)\s*$') { $cur.RemoteIP = $Matches['v'] }
-        elseif ($cur -and $l -match '^LocalPort:\s+(?<v>.+?)\s*$') { $cur.LocalPort = $Matches['v'] }
-    }
-    if ($cur) { $rules.Add([pscustomobject]$cur) }
-    return $rules.ToArray()
-}
-
-function Get-CcdcEffectiveRpcScope {
-    [CmdletBinding()]
-    param(
-        [string[]]$RuleName = $script:CcdcDcInboundRpcRuleNames,
-        [object]$FirewallPolicy
-    )
-    if (-not (Get-Module -Name NetSecurity)) { Import-Module NetSecurity -ErrorAction Stop }
-    if (-not $FirewallPolicy) { $FirewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2 }
-    $comRules = @($FirewallPolicy.Rules)
-    $allFilters = @(Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Ignore)
-    $merge = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Ignore | ForEach-Object { '{0}={1}' -f $_.Name, $_.AllowLocalFirewallRules }) -join ';'
-    $netsh = @(try { Get-CcdcNetshFirewallMonitorRule } catch { @() })
-    foreach ($name in $RuleName) {
-        $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $name -ErrorAction Ignore)
-        $display = @($rules | ForEach-Object { [string]$_.DisplayName } | Where-Object { $_ } | Select-Object -Unique)
-        $mine = @($allFilters | Where-Object { [string]$_.InstanceID -eq $name })
-        $gp = @($mine | Where-Object { [string]$_.PolicyStoreSourceType -match 'GroupPolicy|^2$' })
-        $local = @($mine | Where-Object { [string]$_.PolicyStoreSourceType -notmatch 'GroupPolicy|^2$' })
-        $fmt = { param($f) @($f | ForEach-Object { (@($_.RemoteAddress) | ForEach-Object { [string]$_ }) -join ',' }) }
-        $com = @($comRules | Where-Object { ($display -contains $_.Name -or $_.Name -eq $name) -and $_.Direction -eq 1 -and $_.Protocol -eq 6 })
-        $viaCom = @($com | ForEach-Object { (ConvertFrom-CcdcFirewallComAddress -RemoteAddresses $_.RemoteAddresses) -join ',' })
-        $mon = @($netsh | Where-Object { $display -contains $_.Name -or $_.Name -eq $name } | ForEach-Object { '{0} [{1}]' -f $_.RemoteIP, $_.Source })
-        [pscustomobject]@{
-            RuleName             = $name
-            ActiveGroupPolicy    = @(& $fmt $gp)
-            ActiveLocal          = @(& $fmt $local)
-            LocalMerge           = $merge
-            ComLocalRule         = $viaCom
-            NetshMonitor         = $mon
         }
     }
 }
@@ -1013,87 +940,6 @@ function Set-CcdcGpoLocalGroupPreference {
     Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
 }
 
-function Remove-CcdcGpoStartupScripts {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$GpoName)
-
-    $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
-    $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $scriptsPath = Join-Path $gpoPath 'Machine\Scripts'
-    if (Test-Path -LiteralPath $scriptsPath) {
-        Remove-Item -LiteralPath $scriptsPath -Recurse -Force -ErrorAction Stop
-    }
-
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
-        -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $pair = '[{42B5FAAE-6536-11D2-AE5A-0000F87571E3}{40B6664F-4972-11D1-A7CA-0000F87571E3}]'
-    $extensions = [string]$adGpo.gPCMachineExtensionNames
-    if ($extensions.Contains($pair)) {
-        $extensions = $extensions.Replace($pair, '')
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = $extensions } -ErrorAction Stop
-    }
-    $gptIni = Join-Path $gpoPath 'gpt.ini'
-    $versionText = Get-Content -LiteralPath $gptIni -Raw -ErrorAction Stop
-    $currentVersion = [int]([regex]::Match($versionText, '(?m)^Version=(\d+)').Groups[1].Value)
-    $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
-    Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
-    Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
-}
-
-function Set-CcdcGpoStartupPowerShellScript {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][string]$GpoName,
-        [Parameter(Mandatory=$true)][string]$ScriptName
-    )
-
-    $gpo = Get-GPO -Name $GpoName -ErrorAction Stop
-    $domain = Get-ADDomain -ErrorAction Stop
-    $gpoPath = "\\$($domain.PDCEmulator)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $scriptsPath = Join-Path $gpoPath 'Machine\Scripts'
-    $startupPath = Join-Path $scriptsPath 'Startup'
-    $scriptPath = Join-Path $startupPath $ScriptName
-    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
-        throw "Imported GPO startup script is missing: $scriptPath"
-    }
-
-    $policyRoot = "\\$($domain.DNSRoot)\SYSVOL\$($domain.DNSRoot)\Policies\{$($gpo.Id)}"
-    $uncScriptPath = "$policyRoot\Machine\Scripts\Startup\$ScriptName"
-    $psIniPath = Join-Path $scriptsPath 'psscripts.ini'
-    if (Test-Path -LiteralPath $psIniPath) {
-        Remove-Item -LiteralPath $psIniPath -Force -ErrorAction Stop
-    }
-    $cmdName = [IO.Path]::GetFileNameWithoutExtension($ScriptName) + '.cmd'
-    $cmdPath = Join-Path $startupPath $cmdName
-    $uncCmdPath = "$policyRoot\Machine\Scripts\Startup\$cmdName"
-    $cmdParameters = "/c `"$uncCmdPath`""
-    if ($cmdParameters.Length -ge 260) { throw "GPO startup command parameters exceed the Group Policy limit: $uncCmdPath" }
-    $cmdLine = '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $uncScriptPath + '"'
-    $wrapper = '@echo off' + "`r`n" + $cmdLine + "`r`n" + 'exit /b %errorlevel%' + "`r`n"
-    [System.IO.File]::WriteAllText($cmdPath, $wrapper, [System.Text.Encoding]::ASCII)
-    Set-Content -LiteralPath (Join-Path $scriptsPath 'scripts.ini') -Value @(
-        '[Startup]'
-        '0CmdLine=C:\Windows\System32\cmd.exe'
-        "0Parameters=$cmdParameters"
-    ) -Encoding Unicode
-
-    $adGpo = Get-ADObject -Identity "CN={$($gpo.Id)},CN=Policies,CN=System,$($domain.DistinguishedName)" `
-        -Properties gPCMachineExtensionNames, versionNumber -ErrorAction Stop
-    $pair = '[{42B5FAAE-6536-11D2-AE5A-0000F87571E3}{40B6664F-4972-11D1-A7CA-0000F87571E3}]'
-    $extensions = [string]$adGpo.gPCMachineExtensionNames
-    if (-not $extensions.Contains($pair)) {
-        Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ gPCMachineExtensionNames = ($extensions + $pair) } -ErrorAction Stop
-    }
-    $gptIni = Join-Path $gpoPath 'gpt.ini'
-    if (-not (Test-Path -LiteralPath $gptIni)) { throw "GPO GPT.INI is missing: $gptIni" }
-    $versionText = Get-Content -LiteralPath $gptIni -Raw
-    $currentVersion = [int]([regex]::Match($versionText, '(?m)^Version=(\d+)').Groups[1].Value)
-    $nextVersion = (($currentVersion -band 0xFFFF0000) -bor ((($currentVersion -band 0xFFFF) + 1) -band 0xFFFF))
-    Set-Content -LiteralPath $gptIni -Value ([regex]::Replace($versionText, '(?m)^Version=\d+', "Version=$nextVersion")) -Encoding ASCII
-    Set-ADObject -Identity $adGpo.DistinguishedName -Replace @{ versionNumber = $nextVersion } -ErrorAction Stop
-}
-
 function Add-CcdcServiceRoleGpo {
     [CmdletBinding()]
     param(
@@ -1110,13 +956,6 @@ function Add-CcdcServiceRoleGpo {
     if (-not $draftName) { throw "No draft GPO is mapped for service role '$Role'." }
     $gpo = Import-CcdcGpo -Name $draftName -BackupRoot $script:CcdcGpoActiveBackupRoot -TargetName $gpoName
 
-    if ($Role -eq 'FTP') {
-        # FTP's obsolete startup script must not manage anonymous-auth settings.
-        Remove-CcdcGpoStartupScripts -GpoName $gpoName
-    }
-    if ($Role -eq 'SSH') {
-        Set-CcdcGpoStartupPowerShellScript -GpoName $gpoName -ScriptName 'Enable-DomainOpenSshAccess.ps1'
-    }
     if ($Role -eq 'WinRM') {
         $domainUsersSid = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-513"
         Set-CcdcGpoSecurityTemplateValue -GpoName $gpoName -Section 'Group Membership' `

@@ -29,30 +29,18 @@ function Format-LocalImportNativeResult {
 function Assert-LocalImportCapture {
     param($Capture, $Selection)
     if ($null -eq $Capture) { throw 'Import-LocalPolicy: a capture token from New-LocalHardeningBackup is mandatory.' }
-    foreach ($name in 'Path', 'StatePath', 'IndexPath') {
+    foreach ($name in 'Path', 'StatePath') {
         if (-not $Capture.PSObject.Properties[$name] -or -not [string]$Capture.$name) { throw "Import-LocalPolicy: capture token is missing '$name'." }
     }
     if (-not (Test-Path -LiteralPath $Capture.Path -PathType Container)) { throw "Import-LocalPolicy: capture folder '$($Capture.Path)' does not exist." }
-    foreach ($name in 'StatePath', 'IndexPath') {
+    foreach ($name in 'StatePath') {
         if (-not (Test-Path -LiteralPath $Capture.$name -PathType Leaf)) { throw "Import-LocalPolicy: capture artifact '$($Capture.$name)' does not exist." }
     }
-    $index = @(Get-Content -LiteralPath $Capture.IndexPath -Raw | ConvertFrom-Json | ForEach-Object { $_ })
-    $captured = @($index | ForEach-Object { [string]$_.SectionId })
+    $state = Get-Content -LiteralPath $Capture.StatePath -Raw | ConvertFrom-Json
+    $captured = @($state.Sections | ForEach-Object { [string]$_ })
     foreach ($item in @($Selection.Selected)) {
         if ($captured -cnotcontains [string]$item.SectionId) { throw "Import-LocalPolicy: section '$($item.SectionId)' is not covered by the capture token." }
     }
-}
-
-function Assert-LocalImportPreflight {
-    param($Preflight, $Selection)
-    if ($null -eq $Preflight -or $null -eq $Preflight.CanProceed) { throw 'Import-LocalPolicy: a Test-LocalHostPreflight result is mandatory.' }
-    if ($Preflight.CanProceed -ne $true) {
-        $reasons = @($Preflight.Blocked | ForEach-Object { "$($_.SectionId)$(if ($_.EntryId) { '/' + $_.EntryId }):$($_.Reason)" }) -join ', '
-        throw "Import-LocalPolicy: preflight did not pass ($reasons)."
-    }
-    $selectedIds = @($Selection.Selected | ForEach-Object { [string]$_.SectionId })
-    $preIds = @($Preflight.SelectedIds | ForEach-Object { [string]$_ })
-    if (($selectedIds -join '|') -cne ($preIds -join '|')) { throw 'Import-LocalPolicy: preflight result does not describe this selection.' }
 }
 
 function Invoke-LocalImportNative {
@@ -77,15 +65,11 @@ function Import-LocalPolicy {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]$Selection,
-        [Parameter(Mandatory = $true)]$Preflight,
         [Parameter(Mandatory = $true)]$Capture,
         [Parameter(Mandatory = $true)][string]$LgpoPath,
         [string[]]$Channel = @('RegistryPolicy', 'SecurityTemplate'),
         [string]$WorkRoot,
-        [string]$GpupdatePath,
-        # Verified Assert-LocalBundleCurrent result. When present the payloads come from its per-section
-        # files (build-time render); without it the catalog is rendered on this host (-RenderFromCatalog).
-        $Bundle
+        [string]$GpupdatePath
     )
 
     if ($null -eq $Selection -or $null -eq $Selection.Selected) { throw 'Import-LocalPolicy: -Selection must be a Select-LocalSection result.' }
@@ -93,23 +77,16 @@ function Import-LocalPolicy {
         if ($c -ceq 'AuditPolicy') { throw 'Import-LocalPolicy: the AuditPolicy channel is held and cannot be imported.' }
         if ($c -cnotin $script:LocalImportChannelOrder) { throw "Import-LocalPolicy: unsupported channel '$c'." }
     }
-    Assert-LocalImportPreflight -Preflight $Preflight -Selection $Selection
     Assert-LocalImportCapture -Capture $Capture -Selection $Selection
     if (-not (Test-Path -LiteralPath $LgpoPath -PathType Leaf)) { throw "Import-LocalPolicy: LGPO executable '$LgpoPath' does not exist." }
 
     # Build every payload before touching the machine so an assembly or render
-    # error cannot leave a half-applied run. A -Bundle was already verified by
-    # Assert-LocalBundleCurrent; it is not re-verified (or re-rendered) here.
-    if ($PSBoundParameters.ContainsKey('Bundle')) { Assert-LocalBundleVerified -Bundle $Bundle }
+    # error cannot leave a half-applied run. The catalog is rendered in memory on this host.
     $plan = @()
     foreach ($ch in $script:LocalImportChannelOrder) {
         if ($Channel -cnotcontains $ch) { $plan += [pscustomobject]@{ Channel=$ch; Bytes=$null; Reason='NotRequested' }; continue }
-        if ($PSBoundParameters.ContainsKey('Bundle')) {
-            $bytes = Get-LocalBundleChannelPayload -Bundle $Bundle -Selection $Selection -Channel $ch
-        } else {
-            $text = if ($ch -ceq 'RegistryPolicy') { ConvertTo-LgpoRegistryText -Selection $Selection } else { ConvertTo-LgpoSecurityTemplateText -Selection $Selection }
-            $bytes = if ([string]$text -eq '') { $null } else { [byte[]](ConvertTo-LocalPolicyPayloadBytes -Text ([string]$text) -Format $(if ($ch -ceq 'RegistryPolicy') { 'Registry' } else { 'SecurityTemplate' })) }
-        }
+        $text = if ($ch -ceq 'RegistryPolicy') { ConvertTo-LgpoRegistryText -Selection $Selection } else { ConvertTo-LgpoSecurityTemplateText -Selection $Selection }
+        $bytes = if ([string]$text -eq '') { $null } else { [byte[]](ConvertTo-LocalPolicyPayloadBytes -Text ([string]$text) -Format $(if ($ch -ceq 'RegistryPolicy') { 'Registry' } else { 'SecurityTemplate' })) }
         $plan += [pscustomobject]@{ Channel=$ch; Bytes=$bytes; Reason=$(if ($null -eq $bytes) { 'NoEntries' } else { $null }) }
     }
 

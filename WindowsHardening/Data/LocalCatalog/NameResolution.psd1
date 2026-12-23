@@ -146,7 +146,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by the NetBT driver (NodeType is a long-standing NetBT parameter; the Microsoft security baseline sets it as P-node). Unverified (no lab evidence).' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by the NetBT driver (NodeType is a long-standing NetBT parameter; the Microsoft security baseline sets it as P-node). Unverified (no lab evidence).' }
             }
-            DomainPrecedence = @{ Overlaps = @('None'); Interaction = 'No domain GPO sets NodeType: CCDC v1 Domain Common Baseline carries only the LLMNR, WPAD and mDNS values. The local value therefore applies on domain members as well as standalone machines; if a domain GPO sets it later, the domain GPO wins on domain members (domain precedence).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets NodeType = 2 too (task 062). On domain members the domain GPO wins over local policy and both agree; the local value matters on standalone machines or when the domain GPO is not linked.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '2' }
             Default         = 'Enabled'
         }
