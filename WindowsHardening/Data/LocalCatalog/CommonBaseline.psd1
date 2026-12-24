@@ -4,7 +4,7 @@
     #   2. Check-SeDebugPrivilege (secedit /export USER_RIGHTS,     -> dropped: it was a read-only audit, replaced
     #      reports SeDebugPrivilege holders, changes nothing)          by SeDebugPrivilege enforcement (domain GPO) and RunAsPPL.
     #   Protect-Mimikatz sets NO other values: no LSA RunAsPPL, no Negotiate, no credential caching limits.
-    #   RunAsPPL is separately cataloged in LsaProtection; Negotiate and credential-caching entries are listed in candidates.md.
+    #   RunAsPPL is separately cataloged in LsaProtection; Negotiate and credential-caching entries are outside this section.
     #   Accept-Default candidates C1-C5 are cataloged here; OptIn candidates go to separate OptIn:* sections.
     Id                = 'CommonBaseline'
     DisplayName       = 'CCDC v1 Local Common Baseline'

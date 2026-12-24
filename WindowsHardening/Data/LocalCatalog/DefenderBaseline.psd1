@@ -2,7 +2,7 @@
     # Default-on local Defender policy keys (candidates D1-D13, task 19; default-on by user direction 2026-12-14). Mirrors CCDC v1 Domain Common Baseline as local policy.
     # Policy keys pin these settings: the module Enable-Defender Set-MpPreference calls can no longer change them while
     # the section is applied. Not frozen-step coverage (FrozenSteps New). ASR, Network Protection and Controlled Folder
-    # Access (D15, D16) are held or excluded; see docs/local-catalog/candidates.md.
+    # Access (D15, D16) are held or excluded.
     Id                = 'DefenderBaseline'
     DisplayName       = 'CCDC v1 Local Defender Baseline'
     Title             = 'Defender Baseline'

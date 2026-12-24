@@ -46,7 +46,7 @@ function Expand-CcdcGpoArchive {
         [Parameter(Mandatory=$true)][string]$PackageLabel
     )
 
-    if (Test-Path -LiteralPath $ExtractRoot) { Remove-Item -LiteralPath $ExtractRoot -Recurse -Force -ErrorAction Stop }
+    Remove-TempFolder -Path $ExtractRoot
     try { Expand-Zip -Path $ArchivePath -Destination $ExtractRoot }
     catch { throw "$PackageLabel is not a readable ZIP: $($_.Exception.Message)" }
     $backupRoot = Join-Path $ExtractRoot 'Backups'

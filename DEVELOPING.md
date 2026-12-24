@@ -807,6 +807,13 @@ directly downloadable module ZIP with `WindowsHardening/` at its root, or copy t
 step labels). Rebuild `WindowsHardening.zip` and `LocalPolicy.zip` when anything they hold
 changes, and confirm they match the source with the zip-sync check.
 
+**Pre-QA gate.** Before every handoff, after you commit, freeze the snapshot and write the
+handoff file, run `Test-PreQaGate.ps1` from the build repository with `-Snapshot` (the frozen
+snapshot folder) and `-Handoff` (the handoff file). It exits nonzero if any item fails. It
+checks a clean tree, no Ralph files in the diff, the suites, zip sync, the frozen snapshot,
+the handoff block, a sweep of the zips and docs for lab names, and that README and this file
+name no catalog documents. Fix every FAIL before you hand over.
+
 ---
 
 ## Checklist: adding a new hardening step

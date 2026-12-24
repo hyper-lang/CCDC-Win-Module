@@ -8,7 +8,7 @@
     # Domain side: the four values are folded into 'CCDC v1 Domain Common Baseline' (user decision 2026-12-12, option (i);
     # spec Data\NameResolutionGpoSpec.psd1; exported with Windows Backup-GPO on a Windows Server 2019 domain controller, import-tested there, and bundled in
     # GPO-Core.zip). DomainCounterpart is that GPO. The local section is the same hardening for non-domain machines; on
-    # domain members the domain GPO wins (same values, so no conflict). See GPO-CATALOG.md (Domain name resolution).
+    # domain members the domain GPO wins (same values, so no conflict).
     # Registry targets (no key is shared with another section):
     #   LLMNR  HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient            EnableMulticast = 0
     #   mDNS   HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient            EnableMDNS      = 0 (newer ADMX)
@@ -24,7 +24,7 @@
     DisplayName       = 'CCDC v1 Local Name Resolution'
     Title             = 'Name Resolution'
     Description       = 'Turns off the multicast and auto-discovery name-resolution protocols that enable spoofing and relay attacks: LLMNR, mDNS and WPAD proxy auto-discovery, and sets the NetBIOS node type to P-node so NetBIOS name queries are no longer broadcast.'
-    Purpose           = 'Closes the LLMNR, mDNS, WPAD and NetBIOS name-service (NBT-NS) poisoning paths on a member or standalone machine. DNS (and WINS if one is configured) stays the only name-resolution path; SSH, RDP and WinRM are not changed. Fills the LLMNR/WPAD/mDNS gap that the frozen package never covered; the LLMNR, WPAD and mDNS values are also set by the domain GPO CCDC v1 Domain Common Baseline (four values, folded in 2026-12-12, spec NameResolutionGpoSpec.psd1), so domain members get them from the domain and this section covers non-domain machines. The NetBIOS node type (NodeType = 2) is also set by the domain GPO CCDC v1 Domain Common Baseline (backup {208BD30B-...}), so on domain members the domain value applies and agrees with this local one; this section covers non-domain machines (see GPO-CATALOG.md).'
+    Purpose           = 'Closes the LLMNR, mDNS, WPAD and NetBIOS name-service (NBT-NS) poisoning paths on a member or standalone machine. DNS (and WINS if one is configured) stays the only name-resolution path; SSH, RDP and WinRM are not changed. Fills the LLMNR/WPAD/mDNS gap that the frozen package never covered; the LLMNR, WPAD and mDNS values are also set by the domain GPO CCDC v1 Domain Common Baseline (four values, folded in 2026-12-12, spec NameResolutionGpoSpec.psd1), so domain members get them from the domain and this section covers non-domain machines. The NetBIOS node type (NodeType = 2) is also set by the domain GPO CCDC v1 Domain Common Baseline (backup {208BD30B-...}), so on domain members the domain value applies and agrees with this local one; this section covers non-domain machines.'
     DomainCounterpart = @('CCDC v1 Domain Common Baseline')
     FrozenSteps       = 'New'
     Channels          = @('RegistryPolicy')
@@ -53,7 +53,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by the DNS Client policy (Turn off multicast name resolution).' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -76,7 +76,7 @@
                 Server2022 = @{ Status = 'Partial'; Note = 'Gap: the policy-path EnableMDNS value is not documented as honored on Server 2022; NameResolution.MdnsOffDnscache covers it. Unverified (no lab evidence).' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Documented for Server 2025 ADMX; unverified (no lab evidence).' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -99,7 +99,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored. Unverified (no lab evidence).' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '0' }
             Default         = 'Enabled'
         },
@@ -122,7 +122,7 @@
                 Server2022 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
                 Server2025 = @{ Status = 'Supported'; Note = 'Honored by WinHTTP (inbox on Windows 10 and later; backported by MS16-077).' }
             }
-            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value (domain-gpo-reference.json). On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members (see GPO-CATALOG.md and candidates.md X6-X8).' }
+            DomainPrecedence = @{ Overlaps = @('CCDC v1 Domain Common Baseline'); Interaction = 'CCDC v1 Domain Common Baseline sets this same value. On domain members the domain GPO wins over local policy; the local value only matters on standalone machines or when the domain GPO is not linked. Intentional overlap: the same hardening is applied locally on non-domain machines and via the domain GPO on domain members.' }
             Readback        = @{ Method = 'RegistryRead'; Expected = '1' }
             Default         = 'Enabled'
         },

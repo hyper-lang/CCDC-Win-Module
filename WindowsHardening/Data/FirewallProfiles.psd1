@@ -22,7 +22,7 @@
     Baseline = @{
         Inbound = @(
             @{ Name = 'DHCP client'; Protocol = 'UDP'; Ports = @('68'); Scope = 'All' }
-            @{ Name = 'DHCP server'; Protocol = 'UDP'; Ports = @('67'); Scope = 'DC'; Note = 'Not in the domain DC GPO; kept from the old Set-FirewallConfiguration AD port list.' }
+            @{ Name = 'DHCP server'; Protocol = 'UDP'; Ports = @('67'); Scope = 'DC'; Note = 'Also in the domain DC baseline GPO (task 099).' }
             @{ Name = 'DNS'; Protocol = 'TCP'; Ports = @('53'); Scope = 'DC' }
             @{ Name = 'DNS'; Protocol = 'UDP'; Ports = @('53'); Scope = 'DC' }
             @{ Name = 'Kerberos'; Protocol = 'TCP'; Ports = @('88'); Scope = 'DC' }
