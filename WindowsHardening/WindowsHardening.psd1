@@ -49,12 +49,10 @@
         'Install-Splunk'
         'Install-SysInternals'
         'Install-Fibratus'
+        'Start-FibratusHunt'
+        'Get-FibratusCase'
         'Install-NXLog'
-
-        # -- Public/Inject/ ---------------------------------------------------
-        'Install-Edge'
-
-        # -- Public/Patching/ ------------------------------------------------
+        'Invoke-Autoruns'
 
         # -- Public/Messages/ - logging & prompts ----------------------------
         'Start-HardeningLog'
@@ -82,6 +80,13 @@
         'Test-IsAdministrator'
         'ConvertTo-PortList'
         'Test-HostAddress'
+
+        # -- Public/Injects - Inject Scripts ---------------------------------------------
+        'Set-Banner'
+        'Install-Clamav'
+        'Initialize-ClamAVConfiguration'
+        'Install-Wazuh'
+        'Install-Edge'
 
         # -- Dev/ - experimental ---------------------------------------------
         'Install-HardeningKitty'
